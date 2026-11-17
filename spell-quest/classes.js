@@ -12,6 +12,31 @@ window.SQ_CLASSES = [
     id: 'rse-3', school: 'RSE', grade: 3, emoji: '🚀',
     lists: [
       {
+        id: 'C-7', date: '2026-11-17', name: 'List C-7 · oi & oy',
+        text: `
+toys: I put my toys in the box.
+annoy: Loud music can annoy my dog.
+point: Point to the big red barn.
+noise: The puppy made a funny noise.
+boy: The boy kicked the ball.
+broil: Dad will broil the fish.
+joyful: The party was a joyful time.
+join: Can I join your game?
+soil: We planted seeds in the soil.
+destroy: Waves can destroy a sand castle.
+loyal: My dog is loyal to me.
+avoid: Walk around to avoid the puddle.
+voyage: The ship went on a long voyage.
+coins: I saved coins in my piggy bank.
+voice: She sang with a sweet voice.
+fruit: I eat fruit for a snack.
+rescue: The firefighter will rescue the cat.
+computer: Dad typed on the computer.
+enjoyable: The trip was very enjoyable.
+poisonous: Some berries are poisonous to eat.
+`,
+      },
+      {
         id: 'C-5', date: '2026-10-26', name: 'List C-5 · oo & long u',
         text: `
 fruit: I eat fruit for a snack.

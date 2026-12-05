@@ -12,6 +12,31 @@ window.SQ_CLASSES = [
     id: 'rse-3', school: 'RSE', grade: 3, emoji: '🚀',
     lists: [
       {
+        id: 'C-9', date: '2026-12-05', name: 'List C-9 · the f sound',
+        text: `
+golfer: The golfer hit the ball far.
+felt: I felt happy at the party.
+farmer: The farmer feeds the cows.
+full: My cup is full of milk.
+feelings: It is okay to share your feelings.
+family: My family eats dinner together.
+cough: Cover your mouth when you cough.
+enough: We have enough cake for everyone.
+roof: A bird sat on the roof.
+rough: The tree bark feels rough.
+forgetful: My forgetful brother lost his hat.
+fashion: She loves bright fashion and colors.
+photograph: Mom took a photograph of us.
+tough: The puzzle was tough but fun.
+phrase: Say a kind phrase to a friend.
+noise: The puppy made a funny noise.
+destroy: Waves can destroy a sand castle.
+voice: She sang with a sweet voice.
+paragraph: I wrote a paragraph about my dog.
+difference: Can you spot the difference?
+`,
+      },
+      {
         id: 'C-7', date: '2026-11-17', name: 'List C-7 · oi & oy',
         text: `
 toys: I put my toys in the box.

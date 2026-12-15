@@ -1,0 +1,1571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%AA%90%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #0b1026; color: #fff;
+    font-family: 'Fredoka', system-ui, sans-serif; }
+  body { touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; }
+  canvas#c { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font-family: inherit; color: inherit; border: none; cursor: pointer; background: none;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .hidden { display: none !important; }
+
+  /* ── top bar ── */
+  #topbar { position: fixed; top: 12px; left: 66px; right: 12px; height: 48px; display: flex;
+    align-items: center; gap: 6px; z-index: 20; pointer-events: none; }
+  #topbar > * { pointer-events: auto; }
+  .mode { width: 52px; height: 48px; border-radius: 14px; background: rgba(10,16,40,.6);
+    border: 2px solid rgba(255,255,255,.3); font-size: 26px; display: flex; align-items: center;
+    justify-content: center; transition: transform .15s; }
+  .mode.on { background: #ffcc33; border-color: #fff; box-shadow: 0 0 14px rgba(255,204,51,.7); transform: scale(1.06); }
+  .spacer { flex: 1; }
+  .pill { height: 48px; min-width: 48px; padding: 0 10px; border-radius: 14px; background: rgba(10,16,40,.6);
+    border: 2px solid rgba(255,255,255,.3); font-size: 24px; font-weight: 700; display: flex;
+    align-items: center; justify-content: center; gap: 4px; }
+  #starBtn span { font-size: 20px; }
+
+  /* ── world bar ── */
+  #worlds { position: fixed; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center;
+    gap: 5px; z-index: 20; }
+  .wb { --s: min(62px, calc((100vw - 56px) / 7)); width: var(--s); height: var(--s); min-width: 44px;
+    min-height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,.4); font-size: calc(var(--s) * .52);
+    display: flex; align-items: center; justify-content: center; transition: transform .15s;
+    box-shadow: 0 4px 10px rgba(0,0,0,.35); background: #223; }
+  .wb.on { border-color: #ffcc33; transform: translateY(-6px) scale(1.12);
+    box-shadow: 0 0 0 3px rgba(255,204,51,.5), 0 6px 14px rgba(0,0,0,.4); }
+  .wb.off { opacity: .35; }
+  .w-earth { background: radial-gradient(circle at 30% 35%, #7ed957 0 16%, transparent 17%),
+    radial-gradient(circle at 68% 62%, #7ed957 0 20%, transparent 21%), radial-gradient(circle at 35% 30%, #8fd8ff, #1f6fd1 70%); }
+  .w-moon { background: radial-gradient(circle at 62% 40%, #9c9c9c 0 10%, transparent 11%),
+    radial-gradient(circle at 35% 65%, #a5a5a5 0 13%, transparent 14%), radial-gradient(circle at 35% 30%, #f2f2f2, #9b9b9b 75%); }
+  .w-mars { background: radial-gradient(circle at 50% 8%, #fff 0 12%, transparent 13%),
+    radial-gradient(circle at 60% 60%, #a8361b 0 18%, transparent 19%), radial-gradient(circle at 35% 30%, #ff9b6a, #c2431f 75%); }
+  .w-jupiter { background: radial-gradient(circle at 64% 64%, #c2412d 0 9%, transparent 10%),
+    repeating-linear-gradient(180deg, #f3dcb2 0 12%, #d39a5e 12% 22%, #e8c49a 22% 30%, #b8743f 30% 37%); }
+  .w-hollow { background: radial-gradient(circle, #160b2e 0 30%, #ffb04a 31% 36%, transparent 37%),
+    radial-gradient(circle at 35% 30%, #8fd8ff, #1f6fd1 70%); }
+  .w-comet { background: radial-gradient(circle at 40% 35%, #3b4659, #141a26 75%); }
+  .w-station { background: radial-gradient(circle at 40% 35%, #2a3d6b, #0b1330 75%); }
+
+  /* ── side controls ── */
+  .side { position: fixed; z-index: 15; display: flex; flex-direction: column; gap: 7px; }
+  #toys { left: 10px; top: 72px; flex-wrap: wrap; max-height: calc(100% - 180px); align-content: flex-start; }
+  .tbtn { width: 54px; height: 54px; border-radius: 16px; background: rgba(255,255,255,.88); font-size: 30px;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 0 rgba(0,0,0,.25); color: #223; }
+  .tbtn.sel { box-shadow: 0 0 0 4px #ffcc33, 0 4px 0 rgba(0,0,0,.25); }
+  .tbtn:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  .tbtn.race { font-size: 20px; background: #fff3c4; }
+  #actions { right: 14px; bottom: 96px; align-items: center; }
+  #jumpBtn { width: 100px; height: 100px; border-radius: 50%; border: 4px solid #fff;
+    background: radial-gradient(circle at 35% 30%, #8dffa9, #17b84b); box-shadow: 0 7px 0 #0b7a2f, 0 12px 22px rgba(0,0,0,.4);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 42px; line-height: 1; }
+  #jumpBtn small { font-size: 17px; font-weight: 700; color: #063; letter-spacing: 1px; }
+  #jumpBtn:active { transform: translateY(5px); box-shadow: 0 2px 0 #0b7a2f, 0 6px 12px rgba(0,0,0,.4); }
+  #airBtn { width: 62px; height: 62px; border-radius: 50%; border: 3px solid #fff; background: #bfe9ff;
+    font-size: 30px; position: relative; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+  #airBtn.off { background: #6b7690; }
+  #airBtn.off::after { content: ''; position: absolute; left: 8px; right: 8px; top: 50%; height: 6px; margin-top: -3px;
+    background: #ff3b3b; border-radius: 3px; transform: rotate(-40deg); }
+  #airBtn.none { opacity: .45; }
+  .nudge { animation: nudge 1.1s ease-in-out infinite; }
+  @keyframes nudge { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+  #coreCtl { left: 10px; top: 72px; }
+  #upBtn { width: 84px; height: 84px; border-radius: 50%; border: 4px solid #fff; font-size: 40px;
+    background: radial-gradient(circle at 35% 30%, #9fd8ff, #2f7fe0); box-shadow: 0 6px 0 #1b4f99; }
+
+  #cannonCtl { right: 12px; top: 70px; bottom: 92px; align-items: center; width: 100px; }
+  #speedOut { background: rgba(10,16,40,.75); border: 2px solid rgba(255,255,255,.3); border-radius: 14px;
+    padding: 4px 6px; font-size: 15px; font-weight: 700; text-align: center; width: 100px; line-height: 1.15; }
+  #speedOut b { font-size: 19px; display: block; color: #ffcc33; }
+  #trackWrap { position: relative; flex: 1; min-height: 120px; width: 100px; display: flex; justify-content: flex-end; }
+  #track { position: relative; width: 60px; height: 100%; border-radius: 30px; border: 3px solid #fff;
+    background: linear-gradient(to top, #ff7a45 0 50.7%, #3ddc84 50.7% 73.3%, #22b3a3 73.3% 80.9%, #a46bff 80.9% 100%);
+    touch-action: none; margin-right: 4px; }
+  #thumb { position: absolute; left: 50%; width: 66px; height: 66px; margin-left: -33px; margin-bottom: -33px; bottom: 50%;
+    border-radius: 50%; background: #fff; border: 4px solid #223; font-size: 34px; display: flex;
+    align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,.45); pointer-events: none; }
+  .zone { position: absolute; left: 0; font-size: 24px; transform: translateY(50%); pointer-events: none; }
+  #fireBtn { width: 88px; height: 88px; border-radius: 50%; border: 4px solid #fff; font-size: 26px; font-weight: 700;
+    background: radial-gradient(circle at 35% 30%, #ffb36b, #ff4d2e); box-shadow: 0 6px 0 #a3260f; color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; }
+  #fireBtn span { font-size: 34px; }
+  #fireBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #a3260f; }
+  #clearShots { position: fixed; left: 10px; top: 72px; z-index: 15; }
+
+  /* ── caption ── */
+  #cap { position: fixed; top: 70px; left: 50%; transform: translate(-50%, -8px); max-width: min(560px, calc(100vw - 360px));
+    min-width: 200px; background: rgba(255,255,255,.96); color: #1d2340; border-radius: 18px; padding: 9px 16px;
+    font-size: 19px; font-weight: 600; text-align: center; z-index: 25; pointer-events: none; opacity: 0;
+    transition: opacity .25s, transform .25s; box-shadow: 0 6px 18px rgba(0,0,0,.3); line-height: 1.25; }
+  #cap.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 700px) {
+    #cap { top: 186px; left: 74px; right: 12px; transform: translateY(-8px); max-width: none; min-width: 0; font-size: 16px; padding: 8px 12px; }
+    #cap.show { transform: none; }
+    body.m-cannon #cap { top: 72px; right: 124px; }
+  }
+
+  #toast { position: fixed; left: 50%; top: 74%; transform: translate(-50%,-50%) scale(.3); z-index: 40;
+    background: #fff; color: #1d2340; border-radius: 28px; padding: 16px 26px; text-align: center; opacity: 0;
+    pointer-events: none; transition: transform .35s cubic-bezier(.3,1.6,.5,1), opacity .25s;
+    box-shadow: 0 0 0 6px #ffcc33, 0 14px 40px rgba(0,0,0,.45); }
+  #toast.show { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+  #toast .big { font-size: 72px; line-height: 1.1; }
+  #toast .lbl { font-size: 22px; font-weight: 700; }
+
+  /* ── overlays ── */
+  .overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; padding: 20px; text-align: center; overflow-y: auto;
+    background: radial-gradient(ellipse at 50% 30%, #2b3f8f, #0b1026 75%); }
+  .overlay h1 { font-size: clamp(42px, 9vw, 84px); line-height: 1; text-shadow: 0 5px 0 rgba(0,0,0,.35); }
+  .overlay h1 .g { color: #ffcc33; }
+  .orbitdeco { font-size: clamp(44px, 9vw, 70px); animation: bob 2.6s ease-in-out infinite; }
+  @keyframes bob { 0%,100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-14px) rotate(6deg); } }
+  .who { font-size: 20px; opacity: .85; }
+  #chars { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .cbtn { width: 76px; height: 76px; border-radius: 22px; background: rgba(255,255,255,.14); border: 3px solid rgba(255,255,255,.35);
+    font-size: 46px; display: flex; align-items: center; justify-content: center; }
+  .cbtn.sel { background: #ffcc33; border-color: #fff; transform: scale(1.08); }
+  #weightRow { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700;
+    background: rgba(255,255,255,.12); padding: 6px 10px; border-radius: 20px; }
+  .wbtn { width: 50px; height: 50px; border-radius: 50%; background: #fff; color: #223; font-size: 30px; font-weight: 700; }
+  #weightVal { min-width: 92px; }
+  .play { font-size: 36px; font-weight: 700; padding: 14px 46px; border-radius: 40px; border: 4px solid #fff;
+    background: radial-gradient(circle at 35% 30%, #8dffa9, #17b84b); color: #063; box-shadow: 0 7px 0 #0b7a2f; }
+  .play:active { transform: translateY(4px); box-shadow: 0 3px 0 #0b7a2f; }
+  #soundBtn { position: absolute; top: 12px; right: 12px; }
+  #board .grid { display: grid; grid-template-columns: repeat(3, minmax(88px, 130px)); gap: 12px; }
+  .stk { aspect-ratio: 1; border-radius: 22px; background: rgba(255,255,255,.95); color: #1d2340;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-weight: 700;
+    font-size: 14px; padding: 6px; box-shadow: 0 5px 0 rgba(0,0,0,.3); }
+  .stk .e { font-size: 46px; line-height: 1.1; }
+  .stk.locked { background: rgba(255,255,255,.18); color: #fff; }
+  .stk.locked .e { filter: grayscale(1) brightness(.5); opacity: .7; }
+  .closeX { position: absolute; top: 12px; right: 12px; width: 52px; height: 52px; border-radius: 50%;
+    background: #fff; color: #223; font-size: 26px; font-weight: 700; }
+  #win h1 { font-size: clamp(36px, 8vw, 70px); }
+  #win .trophy { font-size: 110px; animation: bob 2s ease-in-out infinite; }
+</style>
+</head>
+<body>
+<a href="../" style="position:fixed;top:12px;left:12px;z-index:1000;text-decoration:none;font-size:28px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;touch-action:manipulation;" aria-label="Back to Arcade">🏠</a>
+
+<canvas id="c"></canvas>
+
+<div id="topbar">
+  <button class="mode on" data-mode="play" aria-label="Playground">🦘</button>
+  <button class="mode" data-mode="core" aria-label="Core Lab">🌍</button>
+  <button class="mode" data-mode="cannon" aria-label="Space Cannon">🚀</button>
+  <div class="spacer"></div>
+  <button class="pill" id="heroBtn" aria-label="Pick a character">👧</button>
+  <button class="pill" id="starBtn" aria-label="Stickers">⭐<span id="starCount">0</span></button>
+</div>
+
+<div id="toys" class="side">
+  <button class="tbtn sel" data-toy="ball" aria-label="Ball">⚽</button>
+  <button class="tbtn" data-toy="feather" aria-label="Feather">🪶</button>
+  <button class="tbtn" data-toy="bowling" aria-label="Bowling ball">🎳</button>
+  <button class="tbtn" data-toy="teddy" aria-label="Teddy bear">🧸</button>
+  <button class="tbtn race" id="raceBtn" aria-label="Drop race">🪶🎳</button>
+  <button class="tbtn" id="clearBtn" aria-label="Clear toys">🧹</button>
+</div>
+
+<div id="actions" class="side">
+  <button id="airBtn" aria-label="Air on or off">💨</button>
+  <button id="jumpBtn" class="nudge" aria-label="Jump"><span>🦘</span><small>JUMP</small></button>
+</div>
+
+<div id="coreCtl" class="side hidden">
+  <button class="tbtn" id="putBackBtn" aria-label="Put the Earth back together">↩️</button>
+</div>
+<div id="insideCtl" class="side hidden" style="right:14px;bottom:100px;">
+  <button id="upBtn" aria-label="Go back up">⬆️</button>
+</div>
+
+<div id="cannonCtl" class="side hidden">
+  <div id="speedOut"><b id="mph">0</b>mph</div>
+  <div id="trackWrap">
+    <span class="zone" style="bottom:25%">💥</span>
+    <span class="zone" style="bottom:62%">🔄</span>
+    <span class="zone" style="bottom:90%">🚀</span>
+    <div id="track"><div id="thumb">👧</div></div>
+  </div>
+  <button id="fireBtn" aria-label="Fire"><span>💥</span>FIRE</button>
+</div>
+<button class="tbtn hidden" id="clearShots" aria-label="Clear">🧹</button>
+
+<div id="worlds">
+  <button class="wb w-earth on" data-world="earth" aria-label="Earth"></button>
+  <button class="wb w-moon" data-world="moon" aria-label="Moon"></button>
+  <button class="wb w-mars" data-world="mars" aria-label="Mars"></button>
+  <button class="wb w-jupiter" data-world="jupiter" aria-label="Jupiter"></button>
+  <button class="wb w-hollow" data-world="hollow" aria-label="Earth with no core"></button>
+  <button class="wb w-comet" data-world="comet" aria-label="Tiny comet">☄️</button>
+  <button class="wb w-station" data-world="station" aria-label="Space station">🛰️</button>
+</div>
+
+<div id="cap"></div>
+<div id="toast"><div class="big" id="toastE">⭐</div><div class="lbl">New sticker!</div></div>
+
+<div id="start" class="overlay">
+  <button class="pill" id="soundBtn" aria-label="Sound on or off">🔊</button>
+  <div class="orbitdeco">🪐</div>
+  <h1><span class="g">Gravity</span> Lab</h1>
+  <div class="who">Who's jumping?</div>
+  <div id="chars"></div>
+  <div id="weightRow">
+    <span>🌍</span>
+    <button class="wbtn" id="wMinus" aria-label="Less">−</button>
+    <span id="weightVal">50 lb</span>
+    <button class="wbtn" id="wPlus" aria-label="More">+</button>
+  </div>
+  <button class="play" id="playBtn">▶ PLAY</button>
+</div>
+
+<div id="board" class="overlay hidden">
+  <button class="closeX" id="boardClose" aria-label="Close">✕</button>
+  <h1 style="font-size:clamp(32px,7vw,54px)">⭐ Stickers</h1>
+  <div class="grid" id="stickerGrid"></div>
+</div>
+
+<div id="win" class="overlay hidden">
+  <div class="trophy">🏆</div>
+  <h1><span class="g">Gravity</span> Scientist!</h1>
+  <div class="who" style="font-size:26px">⭐⭐⭐⭐⭐⭐⭐⭐⭐</div>
+  <button class="play" id="winBtn">▶ Keep playing</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+const TOP = 68, BOT = 86;
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+/* ═══════════ SAVE ═══════════ */
+const SAVE_KEY = 'gravity-lab-v1';
+const save = { char: 'girl', lbs: { girl: 50, boy: 45 }, badges: [], won: false, muted: false };
+try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) {}
+save.lbs = Object.assign({ girl: 50, boy: 45 }, save.lbs || {});
+if (!Array.isArray(save.badges)) save.badges = [];
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+
+/* ═══════════ DATA ═══════════ */
+const CHARS = {
+  girl: { e: '👧', kid: true },
+  boy:  { e: '👦', kid: true },
+  cat:  { e: '🐱', who: 'the cat', lb: 10 },
+  dog:  { e: '🐶', who: 'the puppy', lb: 25 },
+  uni:  { e: '🦄', who: 'the unicorn', lb: 1000 },
+};
+const hc = () => CHARS[save.char] || CHARS.girl;
+const earthLb = () => hc().kid ? save.lbs[save.char] : hc().lb;
+const subj = () => hc().kid ? 'you' : hc().who;
+const weighs = () => hc().kid ? 'you weigh' : hc().who + ' weighs';
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// g in m/s², air = air thickness (Earth = 1), mph = speed needed to orbit at the surface
+const WORLDS = {
+  earth:   { name: 'Earth',              g: 9.81,         air: 1,    col: '#3fa9f5', mph: 17700 },
+  moon:    { name: 'the Moon',           g: 1.62,         air: 0,    col: '#d6d6d6', mph: 3800 },
+  mars:    { name: 'Mars',               g: 3.71,         air: 0.06, col: '#e0603a', mph: 8000 },
+  jupiter: { name: 'Jupiter',            g: 24.79,        air: 2.5,  col: '#e8a35c', mph: 94000 },
+  hollow:  { name: 'Earth with no core', g: 9.81 * 0.675, air: 1,    col: '#a77bff', mph: 14500 },
+  comet:   { name: 'a tiny comet',       g: 0.0002,       air: 0,    col: '#9fb3c8', mph: 1.4 },
+  station: { name: 'the space station',  g: 0,            air: 1,    col: '#5ce1e6', mph: 0 },
+};
+const WORLD_ORDER = ['earth', 'moon', 'mars', 'jupiter', 'hollow', 'comet', 'station'];
+
+const TOYS = {
+  ball:    { e: '⚽', r: 0.16, rest: 0.75, k: 0.04,  m: 0.45 },
+  feather: { e: '🪶', r: 0.15, rest: 0.05, k: 5,     m: 0.01 },
+  bowling: { e: '🎳', r: 0.14, rest: 0.12, k: 0.002, m: 7 },
+  teddy:   { e: '🧸', r: 0.2,  rest: 0.3,  k: 0.1,   m: 0.5 },
+};
+
+const BADGES = [
+  { id: 'moon',    e: '🌕', label: 'Moon jump',    hint: 'Jump on the Moon!' },
+  { id: 'jupiter', e: '🟠', label: 'Jupiter jump', hint: 'Jump on Jupiter!' },
+  { id: 'comet',   e: '☄️', label: 'Comet launch', hint: 'Jump on the tiny comet!' },
+  { id: 'station', e: '🛰️', label: 'Float',        hint: 'Jump in the space station!' },
+  { id: 'race',    e: '🪶', label: 'Feather race', hint: 'Do a feather race with no air!' },
+  { id: 'scoop',   e: '🥄', label: 'Scoop core',   hint: 'Scoop out the Earth’s core!' },
+  { id: 'inside',  e: '🫧', label: 'Middle float', hint: 'Go inside the hollow Earth!' },
+  { id: 'orbit',   e: '🔄', label: 'Orbit',        hint: 'Fire the cannon into orbit!' },
+  { id: 'escape',  e: '🚀', label: 'Escape',       hint: 'Fire the cannon super fast!' },
+];
+
+// "You jumped over a ___" — heights in meters
+const THINGS = [
+  [0.05, '🐭', 'a mouse'], [0.3, '🐶', 'a puppy'], [0.9, '🪑', 'a chair'], [2.0, '🚪', 'a door'],
+  [3.05, '🏀', 'a basketball hoop'], [5.5, '🦒', 'a giraffe'], [8, '🏠', 'a house'],
+  [30, '🌲', 'a giant tree'], [93, '🗽', 'the Statue of Liberty'],
+];
+const JUMP_V = 2.97;   // m/s — a jump about 0.45 m (1½ ft) high on Earth
+
+/* ═══════════ AUDIO + VOICE ═══════════ */
+let actx = null, noiseBuf = null;
+function initAudio() {
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      const n = actx.sampleRate; noiseBuf = actx.createBuffer(1, n, n);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    actx.resume();
+  } catch (e) {}
+}
+function tone(f, dur, o = {}) {
+  if (!actx || save.muted) return;
+  const { type = 'sine', vol = 0.2, to = null, delay = 0, attack = 0.01 } = o;
+  const t = actx.currentTime + delay, osc = actx.createOscillator(), g = actx.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(f, t);
+  if (to) osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(actx.destination); osc.start(t); osc.stop(t + dur + 0.05);
+}
+function noise(dur, o = {}) {
+  if (!actx || save.muted || !noiseBuf) return;
+  const { vol = 0.2, freq = 800, to = null, type = 'lowpass', q = 1, delay = 0 } = o;
+  const t = actx.currentTime + delay, s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = noiseBuf; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+  if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(actx.destination); s.start(t); s.stop(t + dur + 0.05);
+}
+const sfx = {
+  boing(gRel) { const k = clamp(1 / Math.sqrt(Math.max(gRel, 0.04)), 0.5, 3); tone(170, 0.22 * k, { type: 'triangle', to: 170 + 220 * k, vol: 0.25 }); },
+  thud(s) { const v = clamp(0.08 + s * 0.05, 0.08, 0.45); tone(120, 0.2, { to: 45, vol: v }); noise(0.12, { vol: v * 0.5, freq: 500 }); },
+  plink(f = 600, v = 0.13) { tone(f, 0.12, { type: 'triangle', vol: v }); },
+  pop() { tone(380, 0.1, { to: 900, vol: 0.18 }); },
+  whoosh() { noise(0.35, { vol: 0.18, freq: 400, to: 2400, type: 'bandpass', q: 0.8 }); },
+  boom() { noise(0.6, { vol: 0.45, freq: 1000, to: 80 }); tone(95, 0.5, { to: 35, vol: 0.4 }); },
+  chime() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.4, { type: 'triangle', vol: 0.16, delay: i * 0.09 })); },
+  scoop() { tone(520, 0.45, { type: 'sawtooth', to: 110, vol: 0.09 }); noise(0.45, { vol: 0.18, freq: 1400, to: 200 }); },
+  float() { [880, 1175, 1320, 1760].forEach((f, i) => tone(f, 0.9, { vol: 0.06, delay: i * 0.12, attack: 0.2 })); },
+  click() { tone(760, 0.05, { type: 'square', vol: 0.05 }); },
+  jet() { noise(0.5, { vol: 0.12, freq: 300, to: 900, type: 'bandpass', q: 1.5 }); },
+  fanfare() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.35, { type: 'triangle', vol: 0.16, delay: i * 0.13 })); },
+};
+
+let voice = null;
+function pickVoice() {
+  if (voice || !('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  voice = vs.find(v => /premium|enhanced|samantha|google us/i.test(v.name)) || vs[0] || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = pickVoice;
+let capTimer = 0;
+function say(text, opts = {}) {
+  const cap = $('cap'); cap.textContent = text; cap.classList.add('show');
+  clearTimeout(capTimer); capTimer = setTimeout(() => cap.classList.remove('show'), opts.hold || Math.max(3200, text.length * 75));
+  if (save.muted || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel(); pickVoice();
+    const u = new SpeechSynthesisUtterance(text.replace(/[^\p{L}\p{N}\s.,!?'’—-]/gu, '').replace(/\s+/g, ' '));
+    if (voice) u.voice = voice; u.rate = 0.95; u.pitch = 1.1; speechSynthesis.speak(u);
+  } catch (e) {}
+}
+const fmtLb = w => w <= 0 ? '0' : w < 0.01 ? w.toFixed(3) : w < 1 ? w.toFixed(2) : w < 10 ? w.toFixed(1) : String(Math.round(w));
+const sayLb = w => w < 10 ? (Math.round(w * 10) / 10) + '' : Math.round(w).toLocaleString('en-US');
+const fmtMph = v => v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
+function fmtHeight(m) {
+  const ft = m * 3.281;
+  if (ft < 1) return Math.max(1, Math.round(ft * 12)) + ' in';
+  return (ft < 10 ? Math.round(ft * 2) / 2 : Math.round(ft)).toLocaleString('en-US') + ' ft';
+}
+
+/* ═══════════ STATE ═══════════ */
+let mode = 'play', world = 'earth', airOn = true, started = false, time = 0, overlayOpen = true;
+let ppm = 100, groundY = 0, Wm = 10, topM = 5, scaleX = 2, ceilM = 4;
+const HERO_M = 0.8;
+const hero = { x: 2, y: 0, vx: 0, vy: 0, grounded: true, grab: false, squash: 0, byJump: false, apex: 0,
+  state: 'ok', stT: 0, idle: 0, face: 1, walk: 0 };
+let toys = [], selToy = 'ball', race = null, nextId = 1;
+const needle = { val: 0, v: 0 };
+let popups = [], particles = [], flags = {};
+const seen = {};
+let jumpedOnce = false;
+
+// Core lab
+const core = { coreIn: true, mantleIn: true, coreA: 1, mantleA: 1, inside: false, insideT: 0,
+  jumpT: -1, jumpDur: 1, jumpPx: 0, jumpApex: 0, squash: 0, flyCore: null,
+  ih: { x: 0, y: 0, vx: 0, vy: 0, rot: 0, grab: false } };
+// Cannon
+const cannon = { frac: 0.6, shots: [], zoom: 1, recoil: 0 };
+const SHOT_COLS = ['#ffcc33', '#5ce1e6', '#ff6fb5', '#8dff8a', '#ff9a4d', '#b48cff'];
+
+// background deco
+const stars = Array.from({ length: 160 }, () => ({ x: Math.random(), y: Math.random(), s: rand(0.6, 2.2), p: rand(0, TAU) }));
+const clouds = Array.from({ length: 5 }, (_, i) => ({ x: Math.random(), y: rand(0.08, 0.4), s: rand(0.7, 1.3), v: rand(0.006, 0.016) }));
+const rocks = Array.from({ length: 14 }, () => ({ x: Math.random(), s: rand(0.4, 1), y: rand(0.15, 0.9) }));
+const continents = Array.from({ length: 7 }, () => ({ a: rand(0, TAU), d: rand(0.15, 0.75), r: rand(0.18, 0.38) }));
+const cometLumps = Array.from({ length: 24 }, (_, i) => 1 + Math.sin(i * 1.7) * 0.06 + Math.sin(i * 3.1) * 0.04);
+
+/* ═══════════ LAYOUT ═══════════ */
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const oldScale = scaleX;
+  groundY = H - BOT - 30;
+  ppm = clamp(Math.min((groundY - TOP - 24) / 4.4, W / (W < H ? 3.4 : 5.2)), 40, 260);
+  Wm = W / ppm; topM = (groundY - TOP) / ppm; ceilM = (groundY - TOP - 8) / ppm;
+  scaleX = clamp(Wm * 0.3, 1.25, 4.5);
+  if (hero.grounded && Math.abs(hero.x - oldScale) < 0.05) hero.x = scaleX;
+  hero.x = clamp(hero.x, 0.4, Wm - 0.4);
+  for (const t of toys) t.x = clamp(t.x, t.r, Wm - t.r);
+}
+window.addEventListener('resize', resize);
+
+/* ═══════════ HELPERS ═══════════ */
+function emoji(e, x, y, size, rot = 0, sx = 1, sy = 1, alpha = 1) {
+  ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot); if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+  ctx.globalAlpha = alpha; ctx.fillStyle = '#000'; ctx.font = `${Math.round(size)}px ${EMOJI_FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e, 0, 0); ctx.restore();
+}
+function circ(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fillStyle = fill; ctx.fill(); }
+function rrect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function arrow(x1, y1, x2, y2, col, w) {
+  const a = Math.atan2(y2 - y1, x2 - x1), len = Math.hypot(x2 - x1, y2 - y1), hl = Math.min(len * 0.6, w * 3);
+  ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - Math.cos(a) * hl * 0.8, y2 - Math.sin(a) * hl * 0.8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - Math.cos(a - 0.5) * hl, y2 - Math.sin(a - 0.5) * hl);
+  ctx.lineTo(x2 - Math.cos(a + 0.5) * hl, y2 - Math.sin(a + 0.5) * hl); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function drawStars(alpha = 1) {
+  for (const s of stars) {
+    const tw = 0.55 + 0.45 * Math.sin(time * 2 + s.p);
+    ctx.globalAlpha = alpha * tw; circ(s.x * W, s.y * H, s.s, '#fff');
+  }
+  ctx.globalAlpha = 1;
+}
+function popup(text, x, y, opts = {}) { popups.push({ text, x, y, t: 0, life: opts.life || 2.2, size: opts.size || 30 }); }
+function burst(x, y, col, n = 12, spd = 160, g = 400, size = 4) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, TAU), v = rand(spd * 0.3, spd);
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - spd * 0.3, g, life: rand(0.5, 1), t: 0, col, size: rand(size * 0.6, size * 1.4) });
+  }
+}
+function confetti(n = 90) {
+  const cols = ['#ffcc33', '#ff6fb5', '#5ce1e6', '#8dff8a', '#ff9a4d', '#b48cff'];
+  for (let i = 0; i < n; i++) particles.push({ x: rand(0, W), y: rand(-60, -10), vx: rand(-60, 60), vy: rand(80, 260),
+    g: 120, life: rand(2, 3.5), t: 0, col: cols[i % cols.length], size: rand(5, 9), conf: true, rot: rand(0, TAU), vr: rand(-8, 8) });
+}
+
+/* ═══════════ STICKERS ═══════════ */
+let toastTimer = 0;
+function award(id) {
+  if (save.badges.includes(id)) return;
+  save.badges.push(id); persist(); updateStars();
+  const b = BADGES.find(b => b.id === id);
+  $('toastE').textContent = b ? b.e : '⭐';
+  const t = $('toast'); t.classList.add('show'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  setTimeout(() => sfx.chime(), 150); confetti(60);
+  if (save.badges.length >= BADGES.length && !save.won) {
+    save.won = true; persist();
+    setTimeout(showWin, 2600);
+  }
+}
+function updateStars() { $('starCount').textContent = save.badges.length + '/' + BADGES.length; }
+function showWin() {
+  $('win').classList.remove('hidden'); overlayOpen = true; sfx.fanfare(); confetti(160);
+  say('You found every sticker! You are a gravity scientist!');
+}
+function buildBoard() {
+  const g = $('stickerGrid'); g.innerHTML = '';
+  for (const b of BADGES) {
+    const got = save.badges.includes(b.id);
+    const el = document.createElement('button');
+    el.className = 'stk' + (got ? '' : ' locked');
+    el.innerHTML = `<span class="e">${b.e}</span><span>${got ? b.label : '?'}</span>`;
+    el.addEventListener('click', () => { initAudio(); sfx.click(); say(got ? b.label + '! You did it!' : b.hint); });
+    g.appendChild(el);
+  }
+}
+
+/* ═══════════ WORLDS & MODES ═══════════ */
+const airDensity = () => WORLDS[world].air * (airOn ? 1 : 0);
+function gNow() { return mode === 'core' ? coreG() * 9.81 : WORLDS[world].g; }
+function weightNow() { return earthLb() * gNow() / 9.81; }
+
+function weightLine() {
+  const w = earthLb() * WORLDS[world].g / 9.81, n = sayLb(w), s = weighs();
+  switch (world) {
+    case 'earth':   return `On Earth, ${s} ${n} pounds.`;
+    case 'moon':    return `On the Moon, ${s} only ${n} pounds! Super bouncy!`;
+    case 'mars':    return `On Mars, ${s} ${n} pounds.`;
+    case 'jupiter': return `On Jupiter, ${s} ${n} pounds! So heavy!`;
+    case 'hollow':  return `Earth with no core: ${s} ${n} pounds. Lighter, but ${hc().kid ? 'you' : 'it'} still won't float away!`;
+    case 'comet':   return `On a tiny comet, ${s} almost nothing! Lighter than a paper clip!`;
+    case 'station': return `In the space station, ${s} nothing at all! Everything floats.`;
+  }
+  return '';
+}
+function cannonLine() {
+  switch (world) {
+    case 'station': return 'No planet here! Fire and see what happens.';
+    case 'comet':   return 'A tiny comet! Even a slow throw can go around it.';
+    case 'jupiter': return 'Jupiter pulls SO hard. You need super speed to go around!';
+    default: return `Fire from the mountain on ${WORLDS[world].name}! Faster and faster…`;
+  }
+}
+
+function setWorld(w, quiet) {
+  if (!WORLDS[w]) return;
+  const changed = w !== world; world = w;
+  document.querySelectorAll('.wb').forEach(b => b.classList.toggle('on', b.dataset.world === w));
+  updateAirBtn(); updateSpeedOut();
+  if (hero.state !== 'ok') { // coming back from space: land right away on the new world
+    Object.assign(hero, { state: 'ok', x: scaleX, y: 0, vx: 0, vy: 0, grounded: true, jet: 0, byJump: false });
+  }
+  if (world === 'station' && hero.y > ceilM - HERO_M) hero.y = ceilM - HERO_M;
+  if (mode === 'play' && hero.grounded) { hero.squash = -0.12; }
+  if (quiet) return;
+  sfx.pop();
+  if (mode === 'play') say(weightLine());
+  else if (mode === 'cannon') { say(cannonLine()); if (changed) cannon.shots = []; }
+}
+
+function setMode(m) {
+  mode = m; document.body.className = 'm-' + m;
+  document.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  const show = (id, on) => $(id).classList.toggle('hidden', !on);
+  show('toys', m === 'play');
+  show('actions', m === 'play' || (m === 'core' && !core.inside));
+  show('airBtn', m === 'play');
+  show('coreCtl', m === 'core' && !core.inside);
+  show('insideCtl', m === 'core' && core.inside);
+  show('cannonCtl', m === 'cannon');
+  show('clearShots', m === 'cannon');
+  show('worlds', m !== 'core');
+  if (ptr) ptr = null;
+  sfx.click();
+  if (m === 'play') { say(seen.play ? weightLine() : 'Pick a world, then press JUMP! Throw toys too!'); seen.play = 1; }
+  if (m === 'core') {
+    if (core.inside) say('Floating in the middle of the Earth!');
+    else say(seen.core ? coreLine() : 'This is inside the Earth! Tap the glowing core to scoop it out!');
+    seen.core = 1;
+  }
+  if (m === 'cannon') {
+    if (world === 'station' && !seen.cannon) setWorld('earth', true);
+    say(seen.cannon ? cannonLine() : 'Space cannon! Slide the speed, then FIRE. Can you make it go all the way around?');
+    seen.cannon = 1;
+  }
+}
+function updateAirBtn() {
+  const b = $('airBtn'), w = WORLDS[world];
+  b.classList.toggle('none', w.air === 0);
+  b.classList.toggle('off', w.air === 0 || !airOn);
+}
+
+/* ═══════════ PLAYGROUND ═══════════ */
+function heroJump() {
+  if (mode === 'core') return coreJump();
+  if (mode !== 'play') return;
+  const h = hero, w = WORLDS[world];
+  if (h.grab || h.state !== 'ok') return;
+  if (!jumpedOnce) { jumpedOnce = true; $('jumpBtn').classList.remove('nudge'); }
+  if (h.grounded) {
+    h.grounded = false; h.idle = 0; h.apex = 0; h.vx = 0; h.squash = -0.18;
+    if (world === 'station') {
+      h.vy = 1.3; h.byJump = false; sfx.float();
+      say(`Wheee! With no weight, ${subj()} ${hc().kid ? 'float' : 'floats'} away from the floor!`);
+      award('station');
+    } else {
+      h.vy = JUMP_V; h.byJump = true; sfx.boing(w.g / 9.81);
+    }
+    burst(h.x * ppm, groundY, groundCol(), 8, 90, 300, 3);
+  } else if (w.g < 0.5) { // in near-zero gravity the jump button is a little jetpack back to the floor
+    h.vy = -1.4; h.vx *= 0.3; sfx.jet(); h.jet = 0.5;
+  }
+}
+
+function compareJump(apex) {
+  let pick = null;
+  for (const t of THINGS) if (apex > t[0]) pick = t;
+  const hx = hero.x * ppm, hy = groundY - (apex + HERO_M + 0.25) * ppm;
+  if (!pick) { popup('🐜 ' + fmtHeight(apex), hx, Math.max(TOP + 40, hy)); say(cap1(subj()) + ' barely got off the ground!'); return; }
+  popup(`${pick[1]} ${fmtHeight(apex)}`, hx, Math.max(TOP + 40, hy), { size: 32 });
+  say(`${cap1(subj())} jumped over ${pick[2]}! ${fmtHeight(apex).replace('ft', 'feet').replace('in', 'inches')} high!`);
+}
+
+function spawnToy(type, x, y, vx = 0, vy = 0) {
+  const d = TOYS[type];
+  const t = { id: nextId++, type, x: clamp(x, d.r, Wm - d.r), y: Math.max(d.r, y), vx, vy, r: d.r, rot: rand(-0.3, 0.3),
+    vr: 0, grab: false, landed: 0, ph: rand(0, TAU), born: time };
+  toys.push(t);
+  if (toys.length > 16) { const i = toys.findIndex(o => !o.grab && !(race && race.ids.includes(o.id))); if (i >= 0) toys.splice(i, 1); }
+  return t;
+}
+function startRace() {
+  if (mode !== 'play') return;
+  toys = toys.filter(t => t.type !== 'feather' && t.type !== 'bowling');
+  const h = Math.min(3, topM - 0.6), cx = clamp(Wm * 0.6, scaleX + 1.6, Wm - 1.6);
+  const f = spawnToy('feather', cx - 0.4, h + TOYS.feather.r), b = spawnToy('bowling', cx + 0.4, h + TOYS.bowling.r);
+  f.rot = 0; b.rot = 0;
+  race = { ids: [f.id, b.id], t0: time, land: {}, air: airDensity() };
+  sfx.pop(); say('Ready… drop! Which lands first?', { hold: 2000 });
+}
+function checkRace() {
+  if (!race) return;
+  const f = toys.find(t => t.id === race.ids[0]), b = toys.find(t => t.id === race.ids[1]);
+  if (!f || !b || f.grab || b.grab) { race = null; return; }
+  if (f.landed && race.land.f == null) race.land.f = f.landed;
+  if (b.landed && race.land.b == null) race.land.b = b.landed;
+  const el = time - race.t0;
+  if (WORLDS[world].g < 0.5 && el > 3) {
+    say(world === 'station' ? 'In the space station nothing falls at all! They just float.' : 'On a tiny comet they fall sooo slowly. It would take minutes!');
+    race = null; return;
+  }
+  if (race.land.f != null && race.land.b != null) {
+    const diff = Math.abs(race.land.f - race.land.b), noAir = airDensity() < 0.01 && race.air < 0.01;
+    if (diff < 0.12) {
+      if (world === 'moon') say('A tie! The Moon has no air, so they fall together. Astronauts really tried this!');
+      else say('A tie! With no air, the feather and the bowling ball fall together!');
+      if (noAir) award('race');
+      confetti(40); sfx.chime();
+    } else if (race.land.b < race.land.f) {
+      say('The bowling ball wins! Air slows the feather down. Turn the air off and try again!');
+      $('airBtn').classList.add('nudge'); setTimeout(() => $('airBtn').classList.remove('nudge'), 4000);
+    } else say('The feather wins?! Try again!');
+    race = null;
+  }
+}
+
+function stepPlay(dt) {
+  const w = WORLDS[world], g = w.g, air = airDensity();
+  // hero
+  const h = hero;
+  h.squash *= Math.pow(0.0005, dt); if (h.jet) h.jet = Math.max(0, h.jet - dt);
+  if (!h.grab) {
+    if (h.state === 'space') {
+      h.stT += dt;
+      if (h.stT > 2.4) { h.state = 'return'; h.x = scaleX; h.y = topM + 0.6; h.vx = 0; h.vy = -Math.max(1.6, (topM + 0.6) / 2); sfx.jet(); }
+    } else if (h.state === 'return') {
+      h.y += h.vy * dt; h.jet = 0.3;
+      if (h.y <= 0) { h.y = 0; h.vy = 0; h.state = 'ok'; h.grounded = true; h.squash = 0.15; sfx.thud(1); }
+    } else if (!h.grounded) {
+      h.vy -= g * dt;
+      const k = 0.02 * air + (g === 0 ? 0.25 : 0), sp = Math.hypot(h.vx, h.vy);
+      h.vx -= k * sp * h.vx * dt; h.vy -= k * sp * h.vy * dt;
+      h.x += h.vx * dt; h.y += h.vy * dt;
+      if (h.y > h.apex) h.apex = h.y;
+      if (h.x < 0.4) { h.x = 0.4; h.vx = Math.abs(h.vx) * 0.5; }
+      if (h.x > Wm - 0.4) { h.x = Wm - 0.4; h.vx = -Math.abs(h.vx) * 0.5; }
+      if (world === 'station' && h.y > ceilM - HERO_M) { h.y = ceilM - HERO_M; if (h.vy > 0) { h.vy = -h.vy * 0.6; sfx.plink(300, 0.1); } }
+      if (world === 'comet' && h.y > topM + 0.4 && h.vy > 0) {
+        h.state = 'space'; h.stT = 0; h.byJump = false; flags.comet = Infinity;
+        sfx.whoosh(); say(`${cap1(subj())} jumped right into space! The comet is too small to pull ${hc().kid ? 'you' : 'it'} back!`);
+        award('comet');
+      }
+      if (h.y <= 0) {
+        h.y = 0; const imp = -h.vy;
+        if (world === 'station' && imp > 0.15) { h.vy = imp * 0.45; h.vx *= 0.8; sfx.plink(260, 0.08); }
+        else {
+          h.vy = 0; h.grounded = true; h.vx = 0; h.idle = 0;
+          if (imp > 0.3) {
+            sfx.thud(imp); h.squash = clamp(imp * 0.05 + 0.06, 0, 0.35);
+            if (Math.abs(h.x - scaleX) < 0.3) needle.v += weightNow() * imp * 2.5;
+            burst(h.x * ppm, groundY, groundCol(), 10, 60 + imp * 30, 300, 3);
+          }
+          if (h.byJump) {
+            h.byJump = false; flags[world] = h.apex; compareJump(h.apex);
+            if (world === 'moon') award('moon');
+            if (world === 'jupiter') award('jupiter');
+          }
+        }
+      }
+    } else {
+      // grounded: wander back onto the scale
+      const dx = scaleX - h.x;
+      if (Math.abs(dx) > 0.03) {
+        h.idle += dt;
+        if (h.idle > 0.7) { const s = Math.sign(dx) * Math.min(1.2, Math.abs(dx) * 3 + 0.3); h.x += s * dt; h.face = Math.sign(dx); h.walk += dt * 9; }
+      } else { h.x = scaleX; h.walk = 0; }
+    }
+  }
+
+  // toys
+  for (const t of toys) {
+    if (t.grab) continue;
+    const d = TOYS[t.type];
+    let ax = 0, ay = -g;
+    if (air > 0) {
+      const sp = Math.hypot(t.vx, t.vy);
+      ax -= d.k * air * sp * t.vx; ay -= d.k * air * sp * t.vy;
+      if (t.type === 'feather' && t.y > t.r + 0.02 && g > 0.5) ax += Math.sin(time * 3.2 + t.ph) * 2.4 * Math.min(1, air * 3);
+    }
+    t.vx += ax * dt; t.vy += ay * dt; t.x += t.vx * dt; t.y += t.vy * dt;
+    if (t.type === 'feather') t.rot = (air > 0 && g > 0.5 && t.y > t.r + 0.02) ? Math.sin(time * 3.2 + t.ph) * 0.6 : t.rot + t.vr * dt;
+    else t.rot += t.vr * dt;
+    if (t.y < t.r) {
+      t.y = t.r;
+      if (t.vy < 0) {
+        const imp = -t.vy;
+        if (!t.landed) t.landed = time;
+        t.vy = imp * d.rest;
+        if (g > 0.3 && t.vy < 0.35) t.vy = 0;
+        if (imp > 0.7) {
+          if (t.type === 'bowling') sfx.thud(imp * 0.7);
+          else if (t.type !== 'feather') sfx.plink(t.type === 'ball' ? 520 + imp * 20 : 300, clamp(imp * 0.02, 0.03, 0.14));
+        }
+      }
+      if (g > 0.3) { t.vx *= Math.pow(0.15, dt); if (t.type !== 'feather') t.vr = t.vx / t.r; }
+    }
+    if (t.x < t.r) { t.x = t.r; t.vx = Math.abs(t.vx) * d.rest; }
+    if (t.x > Wm - t.r) { t.x = Wm - t.r; t.vx = -Math.abs(t.vx) * d.rest; }
+    if (world === 'station' && t.y > ceilM - t.r) { t.y = ceilM - t.r; t.vy = -Math.abs(t.vy) * Math.max(0.4, d.rest); }
+  }
+  // toy-toy bumps
+  for (let i = 0; i < toys.length; i++) for (let j = i + 1; j < toys.length; j++) {
+    const a = toys[i], b = toys[j]; if (a.grab || b.grab) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy), min = a.r + b.r;
+    if (dist >= min || dist < 1e-6) continue;
+    const nx = dx / dist, ny = dy / dist, ma = TOYS[a.type].m, mb = TOYS[b.type].m, ov = min - dist;
+    a.x -= nx * ov * mb / (ma + mb); a.y -= ny * ov * mb / (ma + mb);
+    b.x += nx * ov * ma / (ma + mb); b.y += ny * ov * ma / (ma + mb);
+    a.y = Math.max(a.r, a.y); b.y = Math.max(b.r, b.y);
+    const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (vn < 0) {
+      const e = Math.min(TOYS[a.type].rest, TOYS[b.type].rest), j2 = -(1 + e) * vn / (1 / ma + 1 / mb);
+      a.vx -= j2 * nx / ma; a.vy -= j2 * ny / ma; b.vx += j2 * nx / mb; b.vy += j2 * ny / mb;
+    }
+  }
+  // toys that drift far into space are gone
+  const far = world === 'comet' ? topM + 6 : 400;
+  toys = toys.filter(t => t.grab || (t.y < far && t.y > -5));
+  checkRace();
+}
+
+function groundCol() {
+  return { earth: '#5fbf3f', moon: '#b5b5b5', mars: '#b9532f', jupiter: '#e5b47e', hollow: '#5fbf3f', comet: '#4a4f5c', station: '#9fb0c6' }[world];
+}
+
+/* ── playground drawing ── */
+function drawPlayBG() {
+  const gy = groundY;
+  if (world === 'earth' || world === 'hollow') {
+    const sky = ctx.createLinearGradient(0, 0, 0, gy);
+    if (world === 'earth') { sky.addColorStop(0, '#4fb3ff'); sky.addColorStop(1, '#c4ecff'); }
+    else { sky.addColorStop(0, '#7b7ef0'); sky.addColorStop(1, '#d3c9ff'); }
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, gy);
+    circ(W * 0.62, TOP + 60, 34, 'rgba(255,236,120,.35)'); circ(W * 0.62, TOP + 60, 24, '#ffe36e');
+    for (const c of clouds) {
+      const x = ((c.x + time * c.v) % 1.3 - 0.15) * W, y = TOP + c.y * (gy - TOP) * 0.7, s = c.s * Math.min(1, W / 700) * 34;
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      circ(x, y, s, ctx.fillStyle); circ(x + s, y - s * 0.4, s * 1.1, ctx.fillStyle); circ(x + s * 2, y, s * 0.9, ctx.fillStyle);
+      ctx.fillRect(x, y - 2, s * 2, s * 0.9);
+    }
+    // hills
+    ctx.fillStyle = world === 'earth' ? '#8fd16b' : '#9bc77d';
+    ctx.beginPath(); ctx.moveTo(0, gy);
+    for (let x = 0; x <= W; x += 20) ctx.lineTo(x, gy - 40 - Math.sin(x / 140) * 22 - Math.sin(x / 57) * 8);
+    ctx.lineTo(W, gy); ctx.fill();
+    // tree
+    const tx = W * 0.86;
+    ctx.fillStyle = '#7a4a26'; ctx.fillRect(tx - 7, gy - 1.6 * ppm, 14, 1.6 * ppm);
+    circ(tx, gy - 1.9 * ppm, 0.6 * ppm, '#3f9a3a'); circ(tx - 0.35 * ppm, gy - 1.6 * ppm, 0.45 * ppm, '#47a842'); circ(tx + 0.35 * ppm, gy - 1.65 * ppm, 0.45 * ppm, '#4bb046');
+    // ground
+    ctx.fillStyle = '#6b4426'; ctx.fillRect(0, gy, W, H - gy);
+    ctx.fillStyle = '#5fbf3f'; ctx.fillRect(0, gy, W, 12);
+    if (world === 'hollow') {
+      // a peek window into the hollow inside
+      const sx = W * 0.72, sw = Math.min(170, W * 0.25);
+      ctx.fillStyle = '#6b4426'; rrect(sx - sw / 2 - 6, gy - 0.9 * ppm - 40, sw + 12, 52, 10); ctx.fill();
+      ctx.fillStyle = '#fff3d6'; rrect(sx - sw / 2, gy - 0.9 * ppm - 34, sw, 40, 8); ctx.fill();
+      ctx.fillStyle = '#5a3418'; ctx.font = `700 ${Math.min(20, sw / 7)}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('NO CORE 🕳️', sx, gy - 0.9 * ppm - 14);
+      ctx.fillStyle = '#6b4426'; ctx.fillRect(sx - 5, gy - 0.9 * ppm + 6, 10, 0.9 * ppm - 6);
+    }
+  } else if (world === 'moon' || world === 'comet') {
+    ctx.fillStyle = '#05060f'; ctx.fillRect(0, 0, W, gy); drawStars();
+    if (world === 'moon') {
+      const ex = W * 0.6, ey = TOP + 70, er = 28;
+      circ(ex, ey, er + 6, 'rgba(90,170,255,.25)'); circ(ex, ey, er, '#2f7fe0');
+      circ(ex - 8, ey - 6, 10, '#6fcf56'); circ(ex + 10, ey + 8, 8, '#6fcf56');
+      ctx.fillStyle = '#bdbdbd'; ctx.beginPath(); ctx.moveTo(0, gy);
+      for (let x = 0; x <= W; x += 30) ctx.lineTo(x, gy - 18 - Math.sin(x / 90) * 10); ctx.lineTo(W, gy); ctx.fill();
+      ctx.fillStyle = '#a9a9a9'; ctx.fillRect(0, gy, W, H - gy);
+      for (const r of rocks) { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(r.x * W, gy + 8 + r.y * 20, 18 * r.s, 5 * r.s, 0, 0, TAU); ctx.fill(); }
+      // flag
+      const fx = W * 0.82; ctx.fillStyle = '#ddd'; ctx.fillRect(fx, gy - 1.6 * ppm, 4, 1.6 * ppm);
+      ctx.fillStyle = '#ffcc33'; ctx.fillRect(fx + 4, gy - 1.6 * ppm, 0.6 * ppm, 0.38 * ppm);
+      emoji('⭐', fx + 4 + 0.3 * ppm, gy - 1.6 * ppm + 0.19 * ppm, 0.26 * ppm);
+    } else {
+      circ(W * 0.58, TOP + 56, 30, 'rgba(255,240,180,.25)'); circ(W * 0.58, TOP + 56, 16, '#fff6cf');
+      // gas jets
+      for (let i = 0; i < 3; i++) {
+        const jx = W * (0.55 + i * 0.16), ph = (time * 0.4 + i * 0.33) % 1;
+        const gr = ctx.createLinearGradient(0, gy, 0, gy - 2.6 * ppm);
+        gr.addColorStop(0, 'rgba(200,225,255,.35)'); gr.addColorStop(1, 'rgba(200,225,255,0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(jx - 6, gy); ctx.lineTo(jx - 30 - ph * 10, gy - 2.6 * ppm); ctx.lineTo(jx + 30 + ph * 10, gy - 2.6 * ppm); ctx.lineTo(jx + 6, gy); ctx.fill();
+      }
+      ctx.fillStyle = '#2b2f3a'; ctx.beginPath(); ctx.moveTo(0, gy);
+      for (let x = 0; x <= W; x += 24) ctx.lineTo(x, gy - 10 - ((x * 7919) % 23)); ctx.lineTo(W, gy); ctx.fill();
+      ctx.fillStyle = '#3a3f4b'; ctx.fillRect(0, gy, W, H - gy);
+    }
+  } else if (world === 'mars') {
+    const sky = ctx.createLinearGradient(0, 0, 0, gy); sky.addColorStop(0, '#d99a6c'); sky.addColorStop(1, '#f6d2ae');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, gy);
+    circ(W * 0.62, TOP + 60, 14, '#fff8e8');
+    ctx.fillStyle = '#c8714a'; ctx.beginPath(); ctx.moveTo(0, gy);
+    for (let x = 0; x <= W; x += 20) ctx.lineTo(x, gy - 30 - Math.max(0, Math.sin(x / 160)) * 60); ctx.lineTo(W, gy); ctx.fill();
+    ctx.fillStyle = '#b9532f'; ctx.fillRect(0, gy, W, H - gy);
+    for (const r of rocks) { circ(r.x * W, gy + 2, 7 * r.s + 3, '#8c3a1e'); }
+  } else if (world === 'jupiter') {
+    const bands = ['#f3dcb2', '#d9a066', '#e8c49a', '#c47c48', '#f0d2a6', '#b8743f', '#ead0a8'];
+    const bh = gy / bands.length;
+    for (let i = 0; i < bands.length; i++) {
+      ctx.fillStyle = bands[i]; ctx.beginPath(); ctx.moveTo(0, i * bh - 6);
+      for (let x = 0; x <= W; x += 20) ctx.lineTo(x, i * bh + Math.sin(x / 80 + time * 0.5 + i) * 6 - 6);
+      ctx.lineTo(W, (i + 1) * bh + 6); ctx.lineTo(0, (i + 1) * bh + 6); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(200,70,45,.85)'; ctx.beginPath(); ctx.ellipse(W * 0.72, gy * 0.55, 60, 26, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e5b47e'; ctx.fillRect(0, gy, W, H - gy);
+    for (let x = -20; x < W + 40; x += 46) circ(x + Math.sin(time + x) * 3, gy + 4, 26, '#efc590');
+  } else if (world === 'station') {
+    const wall = ctx.createLinearGradient(0, 0, 0, gy); wall.addColorStop(0, '#d9e2ee'); wall.addColorStop(1, '#b6c3d6');
+    ctx.fillStyle = wall; ctx.fillRect(0, 0, W, gy);
+    ctx.strokeStyle = 'rgba(80,100,130,.25)'; ctx.lineWidth = 2;
+    for (let x = 0; x < W; x += 120) { ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, gy); ctx.stroke(); }
+    // window
+    const wx = W * 0.66, wy = TOP + (gy - TOP) * 0.42, wr = Math.min(90, (gy - TOP) * 0.24);
+    circ(wx, wy, wr + 10, '#7d8ba3'); circ(wx, wy, wr, '#05060f');
+    ctx.save(); ctx.beginPath(); ctx.arc(wx, wy, wr, 0, TAU); ctx.clip();
+    for (const s of stars.slice(0, 40)) circ(wx - wr + s.x * wr * 2, wy - wr + s.y * wr * 2, s.s * 0.7, '#fff');
+    circ(wx + wr * 0.2, wy + wr * 1.4, wr * 1.1, '#2f7fe0'); circ(wx - wr * 0.1, wy + wr * 0.6, wr * 0.35, '#6fcf56');
+    ctx.restore();
+    // ceiling + floor
+    const cy = groundY - ceilM * ppm;
+    ctx.fillStyle = '#8a98ae'; ctx.fillRect(0, 0, W, cy);
+    ctx.fillStyle = '#6f7d93'; ctx.fillRect(0, cy - 6, W, 6);
+    ctx.fillStyle = '#8a98ae'; ctx.fillRect(0, gy, W, H - gy);
+    ctx.fillStyle = '#6f7d93'; ctx.fillRect(0, gy, W, 6);
+    ctx.strokeStyle = '#f2c94c'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(W * 0.08, cy + 26); ctx.lineTo(W * 0.4, cy + 26); ctx.stroke();
+  }
+  // vacuum jar when air is switched off where there normally is air
+  if (WORLDS[world].air > 0 && !airOn) {
+    ctx.save(); ctx.strokeStyle = 'rgba(200,240,255,.7)'; ctx.lineWidth = 5; ctx.fillStyle = 'rgba(200,240,255,.12)';
+    ctx.beginPath(); const jw = W * 0.92, jx = W * 0.04, jt = TOP + 30;
+    ctx.moveTo(jx, gy); ctx.lineTo(jx, jt + 80); ctx.quadraticCurveTo(jx, jt, jx + 80, jt); ctx.lineTo(jx + jw - 80, jt);
+    ctx.quadraticCurveTo(jx + jw, jt, jx + jw, jt + 80); ctx.lineTo(jx + jw, gy); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(jx + 26, gy - 40); ctx.lineTo(jx + 26, jt + 100); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawRuler() {
+  const x = (scaleX + 0.85) * ppm;
+  const top = world === 'station' ? groundY - ceilM * ppm : TOP + 4;
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x - 3, top, 6, groundY - top);
+  ctx.font = '600 12px Fredoka, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const step = 0.6096;
+  for (let i = 1; i * step < topM; i++) {
+    const y = groundY - i * step * ppm; if (y < top + 8) break;
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(x - 9, y - 1.5, 18, 3);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,30,60,.55)'; ctx.strokeText(i * 2 + 'ft', x + 12, y);
+    ctx.fillStyle = '#fff'; ctx.fillText(i * 2 + 'ft', x + 12, y);
+  }
+  // flags for each world's last jump
+  let k = 0;
+  for (const wName of WORLD_ORDER) {
+    const a = flags[wName]; if (a == null) continue;
+    const yy = a === Infinity ? TOP + 22 : Math.max(TOP + 22, groundY - a * ppm);
+    const fx = x + 4 + (k % 2) * 4;
+    ctx.fillStyle = WORLDS[wName].col; ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(fx, yy - 9); ctx.lineTo(fx + 26, yy - 2); ctx.lineTo(fx, yy + 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (a === Infinity) emoji('☄️', fx + 36, yy - 2, 14);
+    if (wName === world) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    k++;
+  }
+}
+
+function heroSizePx() { return clamp(HERO_M * ppm * 1.05, 40, 150); }
+function drawHero() {
+  const h = hero, hs = heroSizePx();
+  const sx = h.x * ppm, sy = groundY - h.y * ppm;
+  // scale platform
+  const px = scaleX * ppm, pw = Math.max(56, 0.75 * ppm);
+  ctx.fillStyle = '#fafafa'; rrect(px - pw / 2, groundY - 12, pw, 14, 6); ctx.fill();
+  ctx.fillStyle = '#5b6b8c'; rrect(px - 14, groundY - 9, 28, 7, 3); ctx.fill();
+  if (h.state === 'space') return;
+  // shadow
+  const sh = clamp(1 - h.y / 4, 0.2, 1);
+  ctx.fillStyle = `rgba(0,0,0,${0.25 * sh})`; ctx.beginPath(); ctx.ellipse(sx, groundY - 2, hs * 0.38 * sh, 6 * sh, 0, 0, TAU); ctx.fill();
+  if (sy < TOP - 10) return;
+  let sq = h.squash, sxs = 1 + sq * 0.7, sys = 1 - sq;
+  if (!h.grounded && !h.grab) { const st = clamp(Math.abs(h.vy) * 0.03, 0, 0.12); sxs -= st * 0.5; sys += st; }
+  let rot = h.grab ? Math.sin(time * 14) * 0.18 : (h.walk ? Math.sin(h.walk) * 0.1 : 0);
+  if (world === 'station' && !h.grounded) rot = Math.sin(time * 1.5) * 0.35;
+  if (h.jet) { // little jetpack flame
+    for (let i = 0; i < 3; i++) emoji('🔥', sx + (i - 1) * hs * 0.18, sy + hs * 0.18 + Math.random() * 4, hs * 0.3, Math.PI);
+  }
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(sxs * (h.face < 0 ? -1 : 1), sys);
+  emoji(hc().e, 0, -hs * 0.5, hs, rot); ctx.restore();
+}
+
+function drawToy(t) {
+  const sx = t.x * ppm, sy = groundY - t.y * ppm, r = t.r * ppm;
+  if (t.type === 'bowling') {
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(t.rot);
+    const g = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#7f6bd6'); g.addColorStop(1, '#2a1f63');
+    circ(0, 0, r, g); circ(-r * 0.25, -r * 0.3, r * 0.12, '#140d36'); circ(r * 0.12, -r * 0.42, r * 0.12, '#140d36'); circ(r * 0.05, -r * 0.08, r * 0.14, '#140d36');
+    ctx.restore();
+  } else emoji(TOYS[t.type].e, sx, sy, r * 2.2, t.rot);
+  if (sy < TOP + 4) { // off the top: show a little marker
+    const my = TOP + 22; circ(sx, my, 18, 'rgba(255,255,255,.85)');
+    emoji(t.type === 'bowling' ? '🎳' : TOYS[t.type].e, sx, my + 1, 20);
+    ctx.fillStyle = '#223'; ctx.beginPath(); ctx.moveTo(sx, my - 26); ctx.lineTo(sx - 7, my - 17); ctx.lineTo(sx + 7, my - 17); ctx.fill();
+  }
+}
+
+function drawGauge() {
+  const w = 156, h = 112, x = W - w - 12, y = TOP + 2;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; rrect(x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = '#ffcc33'; ctx.lineWidth = 3; ctx.stroke();
+  const cx = x + w / 2, cy = y + 64, r = 50;
+  const max = Math.max(earthLb() * 2.8, 1);
+  ctx.lineWidth = 12; ctx.lineCap = 'round';
+  ctx.strokeStyle = '#e3e9f3'; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, TAU); ctx.stroke();
+  const fr = clamp(needle.val / max, 0, 1.04);
+  const grd = ctx.createLinearGradient(cx - r, 0, cx + r, 0); grd.addColorStop(0, '#5ce1e6'); grd.addColorStop(0.36, '#3ddc84'); grd.addColorStop(1, '#ff6b4a');
+  ctx.strokeStyle = grd; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * Math.min(fr, 1) + 0.0001); ctx.stroke();
+  // earth mark
+  const ea = Math.PI + Math.PI * (earthLb() / max);
+  ctx.lineWidth = 3; ctx.strokeStyle = '#1f6fd1'; ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(ea) * (r - 10), cy + Math.sin(ea) * (r - 10)); ctx.lineTo(cx + Math.cos(ea) * (r + 10), cy + Math.sin(ea) * (r + 10)); ctx.stroke();
+  emoji('🌍', cx + Math.cos(ea) * (r + 2), cy + Math.sin(ea) * (r + 2) - 14, 13);
+  // needle
+  const na = Math.PI + Math.PI * fr;
+  ctx.strokeStyle = '#e8343a'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(na) * (r - 4), cy + Math.sin(na) * (r - 4)); ctx.stroke();
+  circ(cx, cy, 6, '#1d2340');
+  ctx.fillStyle = '#1d2340'; ctx.font = '700 24px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(fmtLb(Math.max(0, needle.val)) + ' lb', cx, y + h - 10);
+  emoji(hc().e, x + 18, y + 18, 20);
+  ctx.restore();
+}
+
+/* ═══════════ CORE LAB ═══════════ */
+function coreG() {
+  if (core.coreIn && core.mantleIn) return 1;
+  return 0.0044 + (core.coreIn ? 0.325 : 0) + (core.mantleIn ? 0.671 : 0);
+}
+function coreLine() {
+  const n = sayLb(earthLb() * coreG()), s = weighs();
+  if (core.coreIn && core.mantleIn) return `The whole Earth pulls on ${subj()}. ${cap1(s)} ${n} pounds.`;
+  if (!core.coreIn && core.mantleIn) return `No core! Less stuff means less pull. ${cap1(s)} ${n} pounds, but ${hc().kid ? 'you' : 'it'} still won't float away!`;
+  if (core.coreIn && !core.mantleIn) return `No mantle! ${cap1(s)} only ${n} pounds now.`;
+  return `Only the thin crust is left! ${cap1(s)} ${sayLb(earthLb() * coreG())} pounds. Still not floating away!`;
+}
+function coreGeom() {
+  const playH = H - TOP - 20;
+  const R = Math.max(70, Math.min(W * 0.34, playH * 0.33));
+  return { cx: W / 2, cy: TOP + playH * (H > W * 1.4 ? 0.66 : 0.62), R };
+}
+function coreJump() {
+  if (core.inside || core.jumpT >= 0) return;
+  if (!jumpedOnce) { jumpedOnce = true; $('jumpBtn').classList.remove('nudge'); }
+  const g = coreG();
+  core.jumpApex = 0.45 / g;
+  core.jumpDur = clamp(2 * JUMP_V / (9.81 * g), 0.55, 4.5);
+  const { R } = coreGeom();
+  core.jumpPx = R * 0.32 * Math.log2(1 + core.jumpApex / 0.45);
+  core.jumpT = 0; sfx.boing(g);
+}
+function scoop(which) {
+  const { cx, cy, R } = coreGeom();
+  sfx.scoop();
+  const bx = 58, by = H - 70;
+  if (which === 'core') {
+    core.coreIn = false; core.coreA = 0; core.flyCore = { t: 0 };
+    award('scoop');
+  } else {
+    core.mantleIn = false;
+    for (let i = 0; i < 46; i++) {
+      const a = rand(0, TAU), d = rand(0.58, 0.93) * R;
+      particles.push({ chunk: true, sx: cx + Math.cos(a) * d, sy: cy + Math.sin(a) * d, ex: bx + rand(-12, 12), ey: by + rand(-6, 6),
+        t: -rand(0, 0.35), life: 0.8, col: ['#ff8a3d', '#e2462a', '#ffb04a'][i % 3], size: rand(6, 12) });
+    }
+  }
+  if (core.mantleIn && !core.coreIn) say(coreLine() + ' Tap the hole to go inside!', { hold: 6500 });
+  else say(coreLine(), { hold: 5500 });
+  needle.v -= earthLb() * 2;
+}
+function putBack() {
+  if (core.coreIn && core.mantleIn) { say('The Earth is all in one piece. Tap the core to scoop it!'); return; }
+  core.coreIn = true; core.mantleIn = true; core.flyCore = null; sfx.pop(); sfx.chime();
+  say(`All back together! ${cap1(weighs())} ${sayLb(earthLb())} pounds again.`);
+}
+function goInside() {
+  core.inside = true; core.insideT = 0;
+  Object.assign(core.ih, { x: 0, y: 0, vx: rand(-30, 30), vy: rand(-30, 30), rot: 0, grab: false });
+  setMode('core'); sfx.float();
+  say(`In the middle, the Earth pulls ${subj()} every way at once. So ${hc().kid ? 'you float' : 'it floats'}!`, { hold: 6000 });
+  award('inside');
+}
+function goUp() {
+  core.inside = false; setMode('core'); sfx.whoosh();
+}
+
+function drawEarthSlice(cx, cy, R) {
+  // crust + surface
+  circ(cx, cy, R + 5, '#2f8fe0');
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R + 5, 0, TAU); ctx.clip();
+  for (const c of continents) circ(cx + Math.cos(c.a) * (R + 5), cy + Math.sin(c.a) * (R + 5), R * c.r * 0.5, '#5fbf3f');
+  ctx.restore();
+  circ(cx, cy, R, '#8a5a32');
+  // mantle
+  const hollowCol = '#150b2b';
+  circ(cx, cy, R * 0.95, hollowCol);
+  if (core.mantleIn) {
+    const g = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 0.95);
+    g.addColorStop(0, '#ffb04a'); g.addColorStop(0.5, '#ec5a2c'); g.addColorStop(1, '#a8301c');
+    circ(cx, cy, R * 0.95, g);
+  } else {
+    for (let i = 0; i < 18; i++) { const a = i * 2.4 + time * 0.1, d = R * (0.6 + (i % 5) * 0.07); circ(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.6, `rgba(255,255,255,${0.3 + 0.3 * Math.sin(time * 2 + i)})`); }
+  }
+  // core
+  if (core.coreIn) {
+    const pulse = 1 + Math.sin(time * 3) * 0.02;
+    circ(cx, cy, R * 0.546 + 3, hollowCol);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.546 * pulse);
+    g.addColorStop(0, '#fff7c2'); g.addColorStop(0.35, '#ffe066'); g.addColorStop(0.37, '#ffb02e'); g.addColorStop(1, '#ff7a1a');
+    circ(cx, cy, R * 0.546 * pulse, g);
+    circ(cx, cy, R * 0.19 * pulse, 'rgba(255,255,230,.75)');
+  } else if (core.mantleIn) {
+    circ(cx, cy, R * 0.546, hollowCol);
+    for (let i = 0; i < 10; i++) { const a = i * 2.1 + time * 0.2, d = R * 0.08 * (i % 5) + R * 0.05; circ(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.6, `rgba(255,255,255,${0.4 + 0.3 * Math.sin(time * 3 + i)})`); }
+  }
+  // inviting hole marker
+  if (!core.coreIn) {
+    const p = 0.5 + 0.5 * Math.sin(time * 4);
+    ctx.strokeStyle = `rgba(160,220,255,${0.4 + p * 0.5})`; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.2 + p * 6, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    emoji('👆', cx + R * 0.06, cy + R * 0.12 + p * 6, Math.max(26, R * 0.16));
+  } else if (!seen.scooped) {
+    const p = 0.5 + 0.5 * Math.sin(time * 4);
+    emoji('👆', cx + R * 0.1, cy + R * 0.2 + p * 8, Math.max(26, R * 0.18));
+  }
+}
+
+function drawCoreLab(dt) {
+  const bg = ctx.createRadialGradient(W / 2, H * 0.4, 50, W / 2, H / 2, Math.max(W, H));
+  bg.addColorStop(0, '#1b2556'); bg.addColorStop(1, '#05060f');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); drawStars(0.8);
+  if (core.inside) return drawInside(dt);
+  const { cx, cy, R } = coreGeom();
+  drawEarthSlice(cx, cy, R);
+
+  // flying core into bucket
+  const bx = 58, by = H - 70;
+  if (core.flyCore) {
+    const f = core.flyCore; f.t += dt / 0.9;
+    const e = 1 - Math.pow(1 - Math.min(1, f.t), 3);
+    const x = cx + (bx - cx) * e, y = cy + (by - 20 - cy) * e - Math.sin(e * Math.PI) * R * 0.8, r = R * 0.546 * (1 - e * 0.85);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, '#fff7c2'); g.addColorStop(0.4, '#ffd34d'); g.addColorStop(1, '#ff7a1a');
+    circ(x, y, r, g);
+    if (f.t >= 1) { core.flyCore = null; burst(bx, by - 10, '#ffb02e', 14, 120, 300, 4); }
+  }
+  // bucket with what was scooped
+  emoji('🪣', bx, by, 58);
+  if (!core.coreIn && !core.flyCore) circ(bx, by - 26, 13, '#ffb02e');
+  if (!core.mantleIn) { circ(bx - 12, by - 22, 9, '#ec5a2c'); circ(bx + 12, by - 24, 9, '#a8301c'); }
+
+  // hero on top of the Earth, standing on a scale
+  const hs = clamp(R * 0.32, 40, 110);
+  let off = 0;
+  if (core.jumpT >= 0) {
+    core.jumpT += dt / core.jumpDur;
+    const t = Math.min(1, core.jumpT); off = 4 * core.jumpPx * t * (1 - t);
+    if (core.jumpT >= 1) {
+      core.jumpT = -1; off = 0; core.squash = 0.25; sfx.thud(2); needle.v += weightNow() * 4;
+      let pick = null; for (const th of THINGS) if (core.jumpApex > th[0]) pick = th;
+      const txt = pick ? `${pick[1]} ${fmtHeight(core.jumpApex)}` : fmtHeight(core.jumpApex);
+      popup(txt, cx, Math.max(TOP + 40, cy - R - hs - 40), { size: 32 });
+      if (pick) say(`${cap1(subj())} jumped over ${pick[2]}! ${fmtHeight(core.jumpApex).replace('ft', 'feet').replace('in', 'inches')} high!`);
+    }
+  }
+  core.squash *= Math.pow(0.0005, dt);
+  const footY = cy - R - 12;
+  ctx.fillStyle = '#fafafa'; rrect(cx - hs * 0.45, footY, hs * 0.9, 12, 5); ctx.fill();
+  ctx.fillStyle = '#5b6b8c'; rrect(cx - 12, footY + 3, 24, 6, 3); ctx.fill();
+  const hy = footY - off;
+  if (hy > TOP - hs) {
+    ctx.save(); ctx.translate(cx, hy); ctx.scale(1 + core.squash * 0.7, 1 - core.squash); emoji(hc().e, 0, -hs * 0.5, hs); ctx.restore();
+  } else { // way up high: marker at the top
+    circ(cx, TOP + 22, 20, 'rgba(255,255,255,.85)'); emoji(hc().e, cx, TOP + 23, 22);
+  }
+  // gravity pull arrow
+  const g = coreG(), ax = cx + hs * 0.75, ay = footY - hs * 0.9;
+  const len = Math.max(14, R * 0.55 * Math.sqrt(g));
+  arrow(ax, ay, ax, ay + len, '#ff4d6d', Math.max(4, 9 * Math.sqrt(g)));
+  ctx.fillStyle = '#ffd1dc'; ctx.font = '700 14px Fredoka, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('pull', ax + 10, ay + 8);
+}
+
+function drawInside(dt) {
+  core.insideT += dt;
+  const cx = W / 2, cy = TOP + (H - TOP - 20) / 2, Ri = Math.min(W, H - TOP - 20) * 0.45;
+  const wall = core.mantleIn ? '#ec5a2c' : '#8a5a32';
+  const g = ctx.createRadialGradient(cx, cy, Ri * 0.6, cx, cy, Ri);
+  g.addColorStop(0, '#150b2b'); g.addColorStop(0.85, '#2a1240'); g.addColorStop(1, wall);
+  circ(cx, cy, Ri + 18, wall); circ(cx, cy, Ri, g);
+  for (let i = 0; i < 30; i++) { const a = i * 2.39, d = Ri * (0.15 + (i % 7) * 0.11); circ(cx + Math.cos(a + time * 0.05) * d, cy + Math.sin(a + time * 0.05) * d, 1.8, `rgba(255,220,180,${0.25 + 0.25 * Math.sin(time * 2 + i)})`); }
+  // hero drifting
+  const ih = core.ih, hs = clamp(Ri * 0.24, 50, 120);
+  if (!ih.grab) {
+    ih.x += ih.vx * dt; ih.y += ih.vy * dt; ih.rot += dt * 0.6;
+    const d = Math.hypot(ih.x, ih.y), lim = Ri - hs * 0.55;
+    if (d > lim) {
+      const nx = ih.x / d, ny = ih.y / d, vn = ih.vx * nx + ih.vy * ny;
+      if (vn > 0) { ih.vx -= 1.7 * vn * nx; ih.vy -= 1.7 * vn * ny; sfx.plink(330, 0.06); }
+      ih.x = nx * lim; ih.y = ny * lim;
+    }
+    const sp = Math.hypot(ih.vx, ih.vy); if (sp > 600) { ih.vx *= 600 / sp; ih.vy *= 600 / sp; }
+  }
+  const hx = cx + ih.x, hy = cy + ih.y;
+  // pulls in every direction — all the same size
+  const pl = hs * 0.95 + Math.sin(time * 3) * 4;
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8 + 0.2;
+    arrow(hx + Math.cos(a) * hs * 0.55, hy + Math.sin(a) * hs * 0.55, hx + Math.cos(a) * pl, hy + Math.sin(a) * pl, 'rgba(255,120,150,.85)', 5);
+  }
+  emoji(hc().e, hx, hy, hs, Math.sin(ih.rot) * 0.6);
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '700 18px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🫧 0 lb — floating! 🫧', cx, Math.min(H - 30, cy + Ri + 34));
+}
+
+/* ═══════════ CANNON ═══════════ */
+const R0 = 1.165;
+function cannonGM() { const g = WORLDS[world].g / 9.81; return g === 0 ? 0 : 1.667 * Math.sqrt(Math.max(g, 0.1)); }
+function vCirc() { return Math.sqrt(cannonGM() / R0); }
+function mountainH(theta) {
+  let d = theta + Math.PI / 2; d = Math.atan2(Math.sin(d), Math.cos(d));
+  return Math.abs(d) < 0.16 ? 0.15 * (1 - Math.abs(d) / 0.16) : 0;
+}
+function updateSpeedOut() {
+  const w = WORLDS[world];
+  $('mph').textContent = world === 'station' ? '—' : fmtMph(cannon.frac * w.mph);
+  const pct = (cannon.frac - 0.2) / 1.5 * 100;
+  $('thumb').style.bottom = pct + '%';
+  $('thumb').textContent = hc().e;
+}
+function fire() {
+  if (mode !== 'cannon') return;
+  const GM = cannonGM(), v = world === 'station' ? 0.4 + cannon.frac * 0.7 : cannon.frac * vCirc();
+  const a0 = Math.atan2(-R0, 0.02);
+  cannon.shots.push({ x: 0.02, y: -R0, vx: v, vy: 0, trail: [{ x: 0.02, y: -R0 }], acc: 0, prevA: a0, state: 'fly', t: 0, tt: 0,
+    col: SHOT_COLS[cannon.shots.length % SHOT_COLS.length], orbited: false, escaped: false, rot: 0 });
+  if (cannon.shots.length > 6) cannon.shots.shift();
+  cannon.recoil = 1; sfx.boom();
+  const s = cannonScreen(); burst(s.cx + 0.12 * s.s, s.cy - 1.18 * s.s, '#dddddd', 14, 120, -40, 6);
+  if (world === 'station') say('No gravity, so it goes straight… forever!');
+  if (GM === 0) return;
+}
+function cannonScreen() {
+  const playH = H - TOP - BOT;
+  const base = Math.min(W - 120, playH) / 2.95;
+  return { cx: (W - 110) / 2 + 4, cy: TOP + playH / 2 + 10, s: base * cannon.zoom, base };
+}
+function stepCannon(dt) {
+  const GM = cannonGM();
+  let need = 1.45;
+  for (const s of cannon.shots) {
+    s.t += dt;
+    if (s.state === 'fly') {
+      const n = 8, h = dt / n;
+      for (let i = 0; i < n && s.state === 'fly'; i++) {
+        const r = Math.hypot(s.x, s.y);
+        if (GM > 0) { const k = -GM / (r * r * r); s.vx += k * s.x * h; s.vy += k * s.y * h; }
+        s.x += s.vx * h; s.y += s.vy * h;
+        const r2 = Math.hypot(s.x, s.y), th = Math.atan2(s.y, s.x);
+        if (GM > 0 && r2 < 1 + mountainH(th)) {
+          s.state = 'landed'; s.t = 0;
+          const sc = cannonScreen();
+          burst(sc.cx + s.x * sc.s, sc.cy + s.y * sc.s, '#ffb02e', 16, 140, 200, 5); sfx.thud(4);
+          if (!s.orbited) say('Boom! Gravity pulled it back down. Try faster!');
+        }
+        let d = th - s.prevA; d = Math.atan2(Math.sin(d), Math.cos(d)); s.acc += d; s.prevA = th;
+      }
+      s.tt += dt; s.rot += dt * 3;
+      if (s.tt > 0.025) { s.tt = 0; s.trail.push({ x: s.x, y: s.y }); if (s.trail.length > 700) s.trail.shift(); }
+      const r = Math.hypot(s.x, s.y);
+      if (GM > 0 && !s.orbited && Math.abs(s.acc) > TAU) {
+        s.orbited = true; award('orbit'); sfx.chime();
+        if (world === 'comet') say('Orbit! On a tiny comet, a speed slower than walking goes all the way around!');
+        else say('Orbit! It keeps falling… but it keeps missing the ground! That’s how the Moon goes around us.');
+      }
+      const E = (s.vx * s.vx + s.vy * s.vy) / 2 - (GM > 0 ? GM / r : 0);
+      if (GM > 0 && !s.escaped && E > 0 && r > 3.2) {
+        s.escaped = true; award('escape'); sfx.whoosh();
+        say('Bye bye! It went so fast that gravity can’t pull it back!');
+      }
+      if (r > 24) s.state = 'gone';
+      if (!s.escaped && GM > 0) need = Math.max(need, r * 1.12);
+    } else if (s.state === 'landed' && s.t > 3) s.state = 'gone';
+  }
+  cannon.shots = cannon.shots.filter(s => s.state !== 'gone');
+  cannon.zoom += (clamp(1.45 / need, 0.12, 1) - cannon.zoom) * Math.min(1, dt * 2);
+  cannon.recoil = Math.max(0, cannon.recoil - dt * 3);
+}
+function drawPlanet(cx, cy, r) {
+  switch (world) {
+    case 'earth': case 'hollow': {
+      circ(cx, cy, r * 1.06, 'rgba(110,190,255,.25)');
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, '#5ab6ff'); g.addColorStop(1, '#1a5fb8');
+      circ(cx, cy, r, g);
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.clip();
+      for (const c of continents) circ(cx + Math.cos(c.a) * c.d * r, cy + Math.sin(c.a) * c.d * r, c.r * r, '#5fbf3f');
+      ctx.fillStyle = '#f4fbff'; ctx.beginPath(); ctx.ellipse(cx, cy + r, r * 0.34, r * 0.12, 0, 0, TAU); ctx.fill();
+      if (world === 'hollow') { // cut-away wedge shows the hollow
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r * 1.01, 0.15, 1.35); ctx.closePath(); ctx.fillStyle = '#8a5a32'; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r * 0.94, 0.15, 1.35); ctx.closePath(); ctx.fillStyle = '#ec5a2c'; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r * 0.546, 0.15, 1.35); ctx.closePath(); ctx.fillStyle = '#150b2b'; ctx.fill();
+      }
+      ctx.restore(); break;
+    }
+    case 'moon': {
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, '#f0f0f0'); g.addColorStop(1, '#8d8d8d');
+      circ(cx, cy, r, g);
+      for (const c of continents) circ(cx + Math.cos(c.a) * c.d * r, cy + Math.sin(c.a) * c.d * r, c.r * r * 0.4, 'rgba(90,90,90,.35)');
+      break;
+    }
+    case 'mars': {
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, '#ff9b6a'); g.addColorStop(1, '#a8361b');
+      circ(cx, cy, r, g);
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.clip();
+      for (const c of continents) circ(cx + Math.cos(c.a) * c.d * r, cy + Math.sin(c.a) * c.d * r, c.r * r * 0.6, 'rgba(120,30,10,.35)');
+      circ(cx, cy + r * 1.0, r * 0.22, '#fff'); ctx.restore(); break;
+    }
+    case 'jupiter': {
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.clip();
+      const bands = ['#f3dcb2', '#d9a066', '#e8c49a', '#c47c48', '#f0d2a6', '#b8743f', '#ead0a8', '#d9a066'];
+      for (let i = 0; i < bands.length; i++) { ctx.fillStyle = bands[i]; ctx.fillRect(cx - r, cy - r + i * (2 * r / bands.length), 2 * r, 2 * r / bands.length + 1); }
+      ctx.fillStyle = '#c2412d'; ctx.beginPath(); ctx.ellipse(cx + r * 0.35, cy + r * 0.35, r * 0.2, r * 0.11, 0, 0, TAU); ctx.fill();
+      const sh = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.2, cx, cy, r); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.35)');
+      ctx.fillStyle = sh; ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r); ctx.restore(); break;
+    }
+    case 'comet': {
+      ctx.beginPath();
+      for (let i = 0; i <= cometLumps.length; i++) { const a = i / cometLumps.length * TAU, rr = r * cometLumps[i % cometLumps.length]; ctx[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, '#5d6678'); g.addColorStop(1, '#22262f');
+      ctx.fillStyle = g; ctx.fill(); break;
+    }
+  }
+}
+function drawCannon() {
+  ctx.fillStyle = '#05060f'; ctx.fillRect(0, 0, W, H); drawStars();
+  const { cx, cy, s } = cannonScreen();
+  const GM = cannonGM();
+  if (GM > 0) {
+    // orbit guide
+    ctx.strokeStyle = 'rgba(61,220,132,.25)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]);
+    ctx.beginPath(); ctx.arc(cx, cy, R0 * s, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    drawPlanet(cx, cy, s);
+    // mountain
+    const mcol = { earth: '#6d7a5a', hollow: '#6d7a5a', moon: '#9a9a9a', mars: '#8c3a1e', jupiter: '#c89a68', comet: '#3a404d' }[world];
+    ctx.fillStyle = mcol; ctx.beginPath();
+    for (let i = -20; i <= 20; i++) { const th = -Math.PI / 2 + i * 0.16 / 20 * 1.2, rr = 0.98 + mountainH(th); ctx.lineTo(cx + Math.cos(th) * rr * s, cy + Math.sin(th) * rr * s); }
+    ctx.closePath(); ctx.fill();
+    if (world === 'earth' || world === 'hollow') {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(cx, cy - 1.15 * s);
+      ctx.lineTo(cx - 0.04 * s, cy - 1.11 * s); ctx.lineTo(cx + 0.04 * s, cy - 1.11 * s); ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = '#7d8ba3'; rrect(cx - 0.18 * s, cy - 1.13 * s, 0.36 * s, 0.06 * s, 6); ctx.fill();
+  }
+  // trails + shots
+  for (const sh of cannon.shots) {
+    ctx.strokeStyle = sh.col; ctx.lineWidth = 3; ctx.globalAlpha = sh.state === 'landed' ? Math.max(0, 1 - sh.t / 3) : 0.85;
+    ctx.beginPath(); sh.trail.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](cx + p.x * s, cy + p.y * s));
+    if (sh.state === 'fly') ctx.lineTo(cx + sh.x * s, cy + sh.y * s);
+    ctx.stroke(); ctx.globalAlpha = 1;
+    const px = cx + sh.x * s, py = cy + sh.y * s;
+    if (sh.state === 'fly') {
+      circ(px, py, 15, sh.col); emoji(hc().e, px, py, 22, Math.sin(sh.rot) * 0.4);
+    } else if (sh.state === 'landed') emoji('💥', px, py, 30, 0, 1, 1, Math.max(0, 1 - sh.t / 3));
+  }
+  // the cannon on the peak
+  const bx = cx + 0.0 * s, by = cy - 1.16 * s, bl = Math.max(30, 0.14 * s), rc = cannon.recoil * bl * 0.25;
+  ctx.save(); ctx.translate(bx - rc, by);
+  ctx.fillStyle = '#3a3f55'; rrect(-bl * 0.3, -bl * 0.17, bl * 1.2, bl * 0.34, bl * 0.12); ctx.fill();
+  ctx.fillStyle = '#ffcc33'; ctx.fillRect(bl * 0.75, -bl * 0.19, bl * 0.12, bl * 0.38);
+  circ(0, bl * 0.12, bl * 0.2, '#7a4a26'); circ(0, bl * 0.12, bl * 0.08, '#ffcc33');
+  ctx.restore();
+}
+
+/* ═══════════ INPUT ═══════════ */
+let ptr = null;
+function canvasPoint(e) { return { x: e.clientX, y: e.clientY }; }
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (!started || overlayOpen) return;
+  initAudio();
+  const p = canvasPoint(e);
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  if (mode === 'play') {
+    const mx = p.x / ppm, my = (groundY - p.y) / ppm;
+    for (let i = toys.length - 1; i >= 0; i--) {
+      const t = toys[i];
+      if (Math.hypot(mx - t.x, my - t.y) < t.r + 0.25) {
+        t.grab = true; ptr = { id: e.pointerId, kind: 'toy', obj: t, ox: t.x - mx, oy: t.y - my, samples: [] }; sfx.pop(); return;
+      }
+    }
+    const h = hero;
+    if (h.state === 'ok' && Math.abs(mx - h.x) < 0.5 && my > h.y - 0.25 && my < h.y + HERO_M + 0.25) {
+      h.grab = true; h.grounded = false; h.byJump = false; h.vx = h.vy = 0; h.walk = 0;
+      ptr = { id: e.pointerId, kind: 'hero', obj: h, ox: h.x - mx, oy: h.y - my, samples: [] }; sfx.pop(); return;
+    }
+    if (p.y > TOP && p.y < groundY + 20) {
+      const t = spawnToy(selToy, mx, my); t.grab = true; sfx.pop();
+      ptr = { id: e.pointerId, kind: 'toy', obj: t, ox: 0, oy: 0, samples: [] };
+    }
+  } else if (mode === 'core') {
+    if (core.inside) {
+      const cx = W / 2, cy = TOP + (H - TOP - 20) / 2, Ri = Math.min(W, H - TOP - 20) * 0.45, hs = clamp(Ri * 0.24, 50, 120);
+      const ih = core.ih;
+      if (Math.hypot(p.x - (cx + ih.x), p.y - (cy + ih.y)) < hs * 0.75) {
+        ih.grab = true; ptr = { id: e.pointerId, kind: 'ihero', ox: cx + ih.x - p.x, oy: cy + ih.y - p.y, samples: [] }; sfx.pop();
+      }
+      return;
+    }
+    const { cx, cy, R } = coreGeom(), d = Math.hypot(p.x - cx, p.y - cy);
+    if (Math.hypot(p.x - 58, p.y - (H - 70)) < 44) { putBack(); return; }
+    if (d < R * 0.546) { if (core.coreIn) { seen.scooped = 1; scoop('core'); } else goInside(); }
+    else if (d < R * 0.95) {
+      if (core.mantleIn) scoop('mantle');
+      else if (!core.coreIn) goInside();
+      else say('Tap the core to scoop it out too!');
+    } else if (d < R + 8) say('That’s the crust — the ground we stand on!');
+  } else if (mode === 'cannon') {
+    const { cx, cy, s } = cannonScreen();
+    if (Math.hypot(p.x - cx, p.y - (cy - 1.16 * s)) < 50) fire();
+  }
+}, { passive: false });
+
+window.addEventListener('pointermove', e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  e.preventDefault();
+  const p = canvasPoint(e), now = performance.now();
+  if (ptr.kind === 'ihero') {
+    const cx = W / 2, cy = TOP + (H - TOP - 20) / 2;
+    core.ih.x = p.x + ptr.ox - cx; core.ih.y = p.y + ptr.oy - cy;
+    ptr.samples.push({ t: now, x: p.x, y: p.y });
+  } else {
+    const mx = p.x / ppm, my = (groundY - p.y) / ppm, o = ptr.obj;
+    const r = ptr.kind === 'toy' ? o.r : 0;
+    o.x = clamp(mx + ptr.ox, Math.max(r, 0.3), Wm - Math.max(r, 0.3));
+    o.y = Math.max(r, my + ptr.oy);
+    if (world === 'station') o.y = Math.min(o.y, ceilM - (ptr.kind === 'hero' ? HERO_M : r));
+    ptr.samples.push({ t: now, x: mx, y: my });
+  }
+  while (ptr.samples.length > 2 && now - ptr.samples[0].t > 110) ptr.samples.shift();
+}, { passive: false });
+
+function releasePtr(e) {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const s = ptr.samples, now = performance.now();
+  let vx = 0, vy = 0;
+  if (s.length >= 2) {
+    const a = s[0], b = s[s.length - 1], dt = (b.t - a.t) / 1000;
+    if (dt > 0.008 && now - b.t < 90) { vx = (b.x - a.x) / dt; vy = (b.y - a.y) / dt; }
+  }
+  if (ptr.kind === 'ihero') {
+    const sp = Math.hypot(vx, vy), m = Math.min(1, 700 / (sp || 1));
+    core.ih.vx = vx * m; core.ih.vy = vy * m; core.ih.grab = false;
+    if (sp < 20) { core.ih.vx = rand(-25, 25); core.ih.vy = rand(-25, 25); }
+    if (sp > 300) sfx.whoosh();
+  } else {
+    const sp = Math.hypot(vx, vy), m = Math.min(1, 14 / (sp || 1)), o = ptr.obj;
+    o.vx = vx * m; o.vy = vy * m; o.grab = false;
+    if (sp > 3) sfx.whoosh();
+    if (ptr.kind === 'hero') { o.grounded = false; o.apex = o.y; o.idle = 0; if (o.y < 0.02 && sp < 0.5) { o.y = 0; o.grounded = true; } }
+  }
+  ptr = null;
+}
+window.addEventListener('pointerup', releasePtr);
+window.addEventListener('pointercancel', releasePtr);
+
+window.addEventListener('keydown', e => {
+  if (!started || overlayOpen) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); initAudio(); if (mode === 'cannon') fire(); else heroJump(); }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 7 && mode !== 'core') setWorld(WORLD_ORDER[n - 1]);
+});
+
+// buttons
+document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => { initAudio(); setMode(b.dataset.mode); }));
+document.querySelectorAll('.wb').forEach(b => b.addEventListener('click', () => { initAudio(); setWorld(b.dataset.world); }));
+document.querySelectorAll('.tbtn[data-toy]').forEach(b => b.addEventListener('click', () => {
+  initAudio(); selToy = b.dataset.toy;
+  document.querySelectorAll('.tbtn[data-toy]').forEach(o => o.classList.toggle('sel', o === b));
+  const x = clamp(Wm * 0.55 + rand(-0.6, 0.6), scaleX + 1.2, Wm - 0.6);
+  spawnToy(selToy, x, Math.min(topM - 0.5, 3.2)); sfx.pop();
+}));
+$('raceBtn').addEventListener('click', () => { initAudio(); startRace(); });
+$('clearBtn').addEventListener('click', () => { initAudio(); toys = []; race = null; flags = {}; sfx.whoosh(); });
+$('jumpBtn').addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); heroJump(); }, { passive: false });
+$('airBtn').addEventListener('click', () => {
+  initAudio(); const w = WORLDS[world];
+  if (w.air === 0) { say(`There is no air on ${w.name}!`); sfx.click(); return; }
+  airOn = !airOn; updateAirBtn(); sfx.whoosh();
+  say(airOn ? 'Air is back on.' : 'Air off! Like a giant vacuum jar. Try a feather race!');
+});
+$('putBackBtn').addEventListener('click', () => { initAudio(); putBack(); });
+$('upBtn').addEventListener('click', () => { initAudio(); goUp(); });
+$('fireBtn').addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); fire(); }, { passive: false });
+$('clearShots').addEventListener('click', () => { initAudio(); cannon.shots = []; sfx.whoosh(); });
+
+// speed slider
+const track = $('track');
+let sliding = null;
+function slideTo(e) {
+  const r = track.getBoundingClientRect();
+  const f = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+  const old = cannon.frac; cannon.frac = 0.2 + f * 1.5; updateSpeedOut();
+  const zone = v => v < 0.96 ? 0 : v < 1.414 ? 1 : 2;
+  if (zone(old) !== zone(cannon.frac)) sfx.plink([400, 600, 900][zone(cannon.frac)], 0.1);
+}
+track.addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); sliding = e.pointerId; try { track.setPointerCapture(e.pointerId); } catch (_) {} slideTo(e); }, { passive: false });
+track.addEventListener('pointermove', e => { if (sliding === e.pointerId) { e.preventDefault(); slideTo(e); } }, { passive: false });
+const endSlide = e => { if (sliding === e.pointerId) sliding = null; };
+track.addEventListener('pointerup', endSlide); track.addEventListener('pointercancel', endSlide);
+
+// start screen
+function buildChars() {
+  const c = $('chars'); c.innerHTML = '';
+  for (const [k, v] of Object.entries(CHARS)) {
+    const b = document.createElement('button');
+    b.className = 'cbtn' + (save.char === k ? ' sel' : ''); b.textContent = v.e; b.setAttribute('aria-label', k);
+    b.addEventListener('click', () => { initAudio(); save.char = k; persist(); buildChars(); sfx.pop(); });
+    c.appendChild(b);
+  }
+  $('weightRow').style.visibility = hc().kid ? 'visible' : 'hidden';
+  $('weightVal').textContent = earthLb() + ' lb';
+  $('heroBtn').textContent = hc().e;
+  updateSpeedOut();
+}
+function bumpWeight(d) {
+  if (!hc().kid) return;
+  save.lbs[save.char] = clamp(save.lbs[save.char] + d, 15, 200); persist();
+  $('weightVal').textContent = earthLb() + ' lb'; sfx.click();
+}
+$('wMinus').addEventListener('click', () => { initAudio(); bumpWeight(-1); });
+$('wPlus').addEventListener('click', () => { initAudio(); bumpWeight(1); });
+function updateSoundBtn() { $('soundBtn').textContent = save.muted ? '🔇' : '🔊'; }
+$('soundBtn').addEventListener('click', () => {
+  save.muted = !save.muted; persist(); updateSoundBtn(); initAudio();
+  if (save.muted && 'speechSynthesis' in window) speechSynthesis.cancel(); else sfx.pop();
+});
+$('playBtn').addEventListener('click', () => {
+  initAudio();
+  $('start').classList.add('hidden'); overlayOpen = false; sfx.chime();
+  if (!started) {
+    started = true; hero.x = scaleX;
+    say(`Welcome to Gravity Lab! ${weightLine()} Press JUMP!`);
+    seen.play = 1;
+  } else {
+    if (mode === 'play') say(weightLine()); else if (mode === 'core') say(coreLine());
+  }
+});
+$('heroBtn').addEventListener('click', () => { initAudio(); sfx.click(); buildChars(); $('playBtn').textContent = '▶ PLAY'; $('start').classList.remove('hidden'); overlayOpen = true; });
+$('starBtn').addEventListener('click', () => { initAudio(); sfx.click(); buildBoard(); $('board').classList.remove('hidden'); overlayOpen = true; });
+$('boardClose').addEventListener('click', () => { sfx.click(); $('board').classList.add('hidden'); overlayOpen = false; });
+$('winBtn').addEventListener('click', () => { sfx.click(); $('win').classList.add('hidden'); overlayOpen = false; });
+
+/* ═══════════ LOOP ═══════════ */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+  ctx.clearRect(0, 0, W, H);
+  if (mode === 'play') {
+    if (started && !overlayOpen) { const n = 3; for (let i = 0; i < n; i++) stepPlay(dt / n); }
+    drawPlayBG(); drawRuler(); drawHero(); for (const t of toys) drawToy(t);
+    if (hero.state === 'space' || (hero.y * ppm > groundY - TOP + 10 && hero.state === 'ok')) {
+      const x = clamp(hero.x * ppm, 30, W - 30), y = TOP + 26;
+      circ(x, y, 24, 'rgba(255,255,255,.9)'); emoji(hc().e, x, y + 2, 28);
+      if (hero.state === 'space') emoji('🚀', x + 26, y + 6, 20);
+    }
+  } else if (mode === 'core') {
+    drawCoreLab(started && !overlayOpen ? dt : 0);
+  } else {
+    if (started && !overlayOpen) stepCannon(dt);
+    drawCannon();
+  }
+  // scale needle (gauge shows in play + core)
+  let target = 0;
+  if (mode === 'play') target = (hero.grounded && !hero.grab && hero.state === 'ok' && Math.abs(hero.x - scaleX) < 0.3) ? weightNow() : 0;
+  else if (mode === 'core') target = (!core.inside && core.jumpT < 0) ? weightNow() : 0;
+  needle.v += (90 * (target - needle.val) - 13 * needle.v) * dt; needle.val += needle.v * dt;
+  if (Math.abs(target - needle.val) < target * 0.002 + 0.0005 && Math.abs(needle.v) < 0.05) needle.val = target;
+  if (mode !== 'cannon' && !(mode === 'core' && core.inside)) drawGauge();
+
+  // particles
+  for (const p of particles) {
+    p.t += dt;
+    if (p.chunk) {
+      if (p.t < 0) { circ(p.sx, p.sy, p.size, p.col); continue; }
+      const e = Math.min(1, p.t / p.life), k = 1 - Math.pow(1 - e, 2);
+      const x = p.sx + (p.ex - p.sx) * k, y = p.sy + (p.ey - p.sy) * k - Math.sin(k * Math.PI) * 120;
+      circ(x, y, p.size * (1 - e * 0.5), p.col); continue;
+    }
+    p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    const a = Math.max(0, 1 - p.t / p.life);
+    ctx.globalAlpha = a;
+    if (p.conf) { p.rot += p.vr * dt; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.col; ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); ctx.restore(); }
+    else circ(p.x, p.y, p.size, p.col);
+    ctx.globalAlpha = 1;
+  }
+  particles = particles.filter(p => p.t < p.life);
+  // popups
+  for (const p of popups) {
+    p.t += dt; const a = clamp(Math.min(p.t * 5, (p.life - p.t) * 2), 0, 1), y = p.y - p.t * 18, sc = 0.6 + Math.min(1, p.t * 6) * 0.4;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(p.x, y); ctx.scale(sc, sc);
+    ctx.font = `700 ${p.size}px Fredoka, ${EMOJI_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(p.text).width;
+    ctx.fillStyle = 'rgba(255,255,255,.95)'; rrect(-tw / 2 - 14, -p.size * 0.75, tw + 28, p.size * 1.5, p.size * 0.6); ctx.fill();
+    ctx.fillStyle = '#1d2340'; ctx.fillText(p.text, 0, 2); ctx.restore();
+  }
+  popups = popups.filter(p => p.t < p.life);
+  requestAnimationFrame(frame);
+}
+
+// expose a little state for play-testing
+window.__gl = { get mode() { return mode; }, get world() { return world; }, hero, core, cannon, get toys() { return toys; },
+  needle, save, weightNow, coreG, get flags() { return flags; } };
+
+resize(); buildChars(); updateStars(); updateSoundBtn(); updateAirBtn(); updateSpeedOut();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

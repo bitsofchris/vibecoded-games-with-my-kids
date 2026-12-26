@@ -1,18 +1,36 @@
 {
 "home": {
-"version": "f0864baf4b",
-"bytes": 324852,
+"version": "1fdd3cb25a",
+"bytes": 325830,
 "files": {
 "./icons/icon-180.png": "025ff12f19",
 "./icons/icon-192.png": "699654f6aa",
 "./icons/icon-512.png": "1312ec0417",
-"./": "e6da7582c5",
+"./": "a35a923799",
 "./offline.js": "724e586a6e",
 "./site.webmanifest": "0470e1a2bb"
 },
 "libs": [
 "./offline-files.json",
 "https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Outfit:wght@300;400;600;800&display=swap"
+]
+},
+"sandcastle": {
+"title": "Sandcastle",
+"icon": "🏰🌊",
+"version": "4b037d5d01",
+"bytes": 1656605,
+"files": {
+"./sandcastle/engine.js": "16fc4688a4",
+"./sandcastle/game.js": "38ecf2ed08",
+"./sandcastle/": "1c8a97a27d",
+"./sandcastle/scene.js": "7120871022",
+"./sandcastle/sound.js": "e9811d33c5",
+"./sandcastle/three.min.js": "ccabb6c3b0",
+"./sandcastle/walls.js": "ec027872d3"
+},
+"libs": [
+"https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap"
 ]
 },
 "boardwalk-paws": {

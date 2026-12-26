@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sandcastle</title>
+<meta name="claude:search" content="A 3D beach sandbox for building sandcastles on a phone or computer. Players dig, raise, flatten and smooth the sand like a terrain editor, put down towers, keeps and gates and draw walls that snap on to them, straight, curved, as a box or a ring, in six designs with adjustable height and thickness, decorate with shells, flags and toys in many colours, dig up treasure, turn the camera freely, then pour water or send real simulated waves of any size through their channels. Has tides, water that stays, an optional protect the flag challenge, undo, redo, slow motion and saved beaches. Similar to a sandbox, city builder terrain tools and water physics games.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
+<style>
+:root{color-scheme:light;--ink:#12343f;--cream:#fff8e8;--red:#e2321f;--sun:#ffc531;--deep:#0c5468;--sand:#d99a4a;--edge:rgba(18,52,63,.36);--dim:#e9dcc0}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:#8fc6d2;color:var(--ink);font:700 15px/1.25 Nunito,ui-rounded,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;padding:0;background:none}
+button:focus-visible,#view:focus-visible{outline:4px solid var(--sun);outline-offset:-2px}
+h1,h2{font-family:"Lilita One",Nunito,sans-serif;font-weight:400;line-height:1.05;margin:0}
+[hidden]{display:none!important}
+#view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:crosshair}
+.sq{width:50px;height:50px;border-radius:16px;background:var(--cream);box-shadow:0 4px 0 var(--edge);display:grid;place-items:center;flex:none}
+.sq:active{transform:translateY(3px);box-shadow:none}.sq:disabled{opacity:.55}
+#top{position:fixed;left:0;right:0;top:0;padding:10px 10px 0 68px;display:flex;gap:8px;pointer-events:none}.gap{flex:1}#top>*{pointer-events:auto}
+.no{animation:no .35s}@keyframes no{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.hop{animation:hop .45s 3}@keyframes hop{50%{transform:translateY(-7px)}}
+#say{position:fixed;left:50%;top:70px;transform:translateX(-50%);max-width:calc(100% - 28px);width:max-content;background:var(--deep);color:#fff;border-radius:16px;padding:9px 16px 10px;font-weight:900;font-size:16px;text-align:center;pointer-events:none;box-shadow:0 4px 0 #06303c}
+#cam{position:fixed;right:10px;top:50%;transform:translateY(-78%);display:grid;gap:10px}
+#back{position:fixed;left:50%;transform:translateX(-50%);min-height:48px;border-radius:16px;background:var(--red);color:#fff;font:400 19px/1 "Lilita One",Nunito,sans-serif;padding:0 20px;box-shadow:0 4px 0 #8f1a0e;white-space:nowrap}
+#lvl{position:fixed;left:0;top:0;pointer-events:none;background:var(--ink);color:#fff;border-radius:10px;padding:4px 9px 5px;font-weight:900;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#hand{position:fixed;left:0;top:0;width:54px;height:54px;pointer-events:none}
+#foot{position:fixed;left:0;right:0;bottom:0;padding:0 8px max(10px,env(safe-area-inset-bottom));pointer-events:none;display:flex;justify-content:center}
+#foot>div{pointer-events:auto;width:100%;max-width:560px;background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--edge);overflow:hidden}
+#tray{padding:8px 0 0}
+.row{display:flex;gap:5px;overflow-x:auto;padding:0 8px 8px;scrollbar-width:none;overscroll-behavior-x:contain}.row::-webkit-scrollbar{display:none}
+.t{flex:1 0 62px;min-height:62px;border-radius:14px;background:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-weight:900;font-size:13px;line-height:1.1;position:relative;padding:3px 3px 4px}
+.t svg{width:30px;height:30px}.t img{width:42px;height:42px;display:block;pointer-events:none}.t em{position:absolute;right:4px;top:3px;font-style:normal;font-size:13px;background:var(--deep);color:#fff;border-radius:8px;padding:1px 6px}
+.t.none{opacity:.42}
+.t[aria-pressed=true],.c[aria-pressed=true]{background:var(--deep);color:#fff}.t[aria-pressed=true] em{background:var(--sun);color:var(--ink)}
+.c{flex:1 0 auto;min-height:44px;min-width:44px;border-radius:12px;background:var(--dim);font-weight:900;font-size:14px;padding:0 9px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}.c svg{width:22px;height:22px;flex:none}
+#tray .dot{min-width:44px;padding:0 4px}#depth{flex:none;min-width:52px;text-align:center;align-self:center;font-size:17px;font-weight:900;font-variant-numeric:tabular-nums}.c[data-c=less],.c[data-c=more]{font-size:24px;line-height:1}.c:disabled{opacity:.4}
+.c.on{background:var(--sun)}.dots{display:flex;gap:3px}.dots i{width:8px;height:8px;border-radius:4px;background:#0c7c97}.pal{gap:7px}.pal button{flex:0 0 44px;height:44px;border-radius:22px;border:3px solid rgba(18,52,63,.25);display:grid;place-items:center}.pal [aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px var(--sun);margin:0 2px}
+.c.st{flex-direction:column;gap:1px;min-width:56px;min-height:46px;padding:2px 4px;font-size:13px;line-height:1.1}.c.st svg{width:36px;height:21px}
+.c.one{flex:0 0 48px}
+.stp{flex:1 1 128px;display:flex;align-items:center;background:var(--dim);border-radius:12px;min-height:44px}.stp button{width:44px;height:44px;font-size:24px;font-weight:900;line-height:1;flex:none}.stp button:disabled{opacity:.35}.stp span{flex:1;text-align:center;font-weight:900;font-size:14px;line-height:1.1}.stp i{all:unset;display:flex;gap:3px;justify-content:center;margin-top:3px}.stp i b{width:9px;height:9px;border-radius:3px;background:rgba(18,52,63,.22)}.stp i b.f{background:var(--deep)}
+.lab{flex:none;align-self:center;font-size:13px;padding:0 1px}
+.w{background:#0c7c97;color:#fff}.w:active{background:var(--deep)}
+#tabs{display:flex;background:var(--deep)}#tabs button{flex:1;min-height:58px;color:#d5e9ec;font-weight:900;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}#tabs svg{width:25px;height:25px}#tabs [aria-selected=true]{background:var(--cream);color:var(--ink)}
+#menuP{position:fixed;inset:0;z-index:1001;background:var(--deep);color:var(--cream);overflow-y:auto;padding:14px 14px 30px}#menuP>div{max-width:560px;margin:auto}#menuP header{display:flex;align-items:center;gap:12px;margin-bottom:12px}#menuP h1{flex:1;font-size:42px}#menuP .sq{color:var(--ink)}#menuP h2{font-size:23px;margin:22px 0 9px}
+.slot{display:flex;gap:8px;margin-bottom:10px}.slot button{background:var(--cream);color:var(--ink);border-radius:16px;min-height:58px;font-weight:900;padding:0 14px;text-align:left}.slot button:first-child{flex:1}.slot small{display:block;font-weight:700;font-size:14px}.slot [aria-current=true]{background:var(--sun)}
+.tog{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,248,232,.12);border-radius:16px;min-height:54px;padding:6px 14px;margin-bottom:8px;text-align:left;font-size:16px}.tog i{flex:none;width:52px;height:30px;border-radius:15px;background:#4a7480;position:relative}.tog i::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:11px;background:#fff}.tog[aria-pressed=true] i{background:#2f9a55}.tog[aria-pressed=true] i::after{left:26px}
+#finds{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}#finds div{background:rgba(255,248,232,.12);border-radius:14px;padding:6px 4px;text-align:center;font-size:13px;line-height:1.15}#finds img{width:54px;height:54px;display:block;margin:auto}#finds .q img{filter:brightness(0);opacity:.3}
+#menuP p{margin:6px 0;font-size:16px;line-height:1.4}
+body.photo #home,body.photo #top,body.photo #foot,body.photo #cam,body.photo #say,body.photo #back{display:none}
+#start{position:fixed;inset:0;z-index:900;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:rgba(12,84,104,.62);text-align:center;touch-action:none}
+#start h1{font-size:clamp(52px,15vw,96px);color:var(--cream);text-shadow:0 5px 0 rgba(18,52,63,.5)}#start div{font-size:72px;line-height:1}
+#play{font:400 38px/1 "Lilita One",Nunito,sans-serif;background:var(--sun);color:var(--ink);border-radius:30px;padding:22px 52px 24px;box-shadow:0 7px 0 #b9820f}#play:active{transform:translateY(5px);box-shadow:0 2px 0 #b9820f}
+@media(max-height:460px){#start{gap:12px}#start div{font-size:44px}#start h1{font-size:46px}#play{font-size:30px;padding:14px 40px 16px}}
+@media(min-width:900px){#cam{right:18px}}
+@media(max-height:640px){.t{min-height:54px}.t svg{width:25px;height:25px}.t img{width:34px;height:34px}#tabs button{min-height:50px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<a href="../" id="home" style="position:fixed;top:12px;left:12px;z-index:1000;text-decoration:none;font-size:28px;background:var(--cream);box-shadow:0 4px 0 var(--edge);border-radius:50%;width:46px;height:46px;display:flex;align-items:center;justify-content:center;touch-action:manipulation;" aria-label="Back to Arcade">🏠</a>
+<canvas id="view" tabindex="0" aria-label="A beach. Drag to use the chosen tool. Arrow keys move, Q and E turn, plus and minus zoom."></canvas>
+<div id="lvl" hidden></div>
+<svg id="hand" hidden viewBox="0 0 64 64" aria-hidden="true"><path d="M22 6c4-2 8 0 9 4l4 15 3-1c3-1 5 0 6 2 3-2 6-1 7 2 4-1 6 1 7 4l3 12c2 8-3 15-11 17l-7 2c-6 1-10-1-14-5L15 44c-3-4 1-9 6-6l6 4-9-29c-1-3 1-6 4-7z" fill="#fff" stroke="#12343f" stroke-width="3.500" stroke-linejoin="round"/></svg>
+<div id="say" role="status">Shaping the beach&hellip;</div>
+<header id="top">
+ <button class="sq" id="menu" aria-label="Menu"><svg width="26" height="26" viewBox="0 0 26 26" stroke="currentColor" stroke-width="3.600" stroke-linecap="round"><path d="M4 6.500h18M4 13h18M4 19.500h18"/></svg></button>
+ <button class="sq" id="fresh" aria-label="Fresh beach"><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3v5h5M7 25h14M16 3H7v22M21 8v17M14 12v7M10.500 15.500h7"/></svg></button><span class="gap"></span>
+ <button class="sq" id="undo" aria-label="Undo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4L3 9l5 5M3.500 9H14a6 6 0 0 1 0 12h-3"/></svg></button>
+ <button class="sq" id="redo" aria-label="Redo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4l5 5-5 5M20.500 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+</header>
+<div id="cam">
+ <button class="sq" id="spinL" aria-label="Turn left"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9C10 4 21 5 23 13s-8 12-14 8M5 3v7h7"/></svg></button>
+ <button class="sq" id="tilt" aria-label="Change the view height"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l11 5 11-5-11-5zM14 11V2M10 6l4-4 4 4"/></svg></button>
+ <button class="sq" id="spinR" aria-label="Turn right"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 9C18 4 7 5 5 13s8 12 14 8M23 3v7h-7"/></svg></button>
+</div>
+<button id="back" hidden>Put it all back</button>
+<footer id="foot"><div><div id="tray"></div><div id="tabs" role="tablist"></div></div></footer>
+<div id="menuP" hidden></div>
+<div id="start"><div aria-hidden="true">🏰🌊</div><h1>Sandcastle</h1><button id="play">▶ PLAY</button></div>
+<script src="three.min.js"></script>
+<script src="engine.js"></script>
+<script src="sound.js"></script>
+<script src="scene.js"></script>
+<script src="walls.js"></script>
+<script src="game.js"></script>
+<script>
+// The first tap has to be a real one: it is what lets an iPad play sound.
+document.getElementById('play').onclick=()=>{Snd.start();document.getElementById('start').hidden=true;document.getElementById('view').focus({preventScroll:true})};
+</script>
+</body>
+</html>

@@ -1,0 +1,544 @@
+Sandcastle engine source. Built with clang from wasi-sdk 24 against Box3D v0.1.0 (github.com/erincatto/box3d, MIT licence, Copyright 2026 Erin Catto).
+Files are joined below, each after a line that starts with ----. Paths in build.sh are from the workspace it was made in: change V to where wasi-sdk (V/wasi) and Box3D (V/box3d) are.
+---- build.sh
+#!/bin/bash
+# ./build.sh native  test build | ./build.sh wasm  browser build (writes ../sim.wasm and ../site/engine.js)
+cd "$(dirname "$0")"; V=/home/claude/vendor; BX=$V/box3d
+if [ "$1" = wasm ]; then W=$V/wasi; mkdir -p ../ow; F="--target=wasm32-wasip1 --sysroot=$W/share/wasi-sysroot -O3 -msimd128 -mbulk-memory -mnontrapping-fptoint -DNDEBUG -DBOX3D_DISABLE_SIMD -fno-exceptions"
+ for f in $BX/src/*.c; do n=$(basename $f .c); [ $n = timer ] && continue; [ -f ../ow/$n.o ] || $W/bin/clang $F -std=gnu17 -I$BX/include -I$BX/src -c $f -o ../ow/$n.o || exit 1; done
+ $W/bin/clang $F -std=gnu17 -I$BX/include -I$BX/src -c timer_wasm.c -o ../ow/timer.o && $W/bin/clang++ $F -std=c++17 -ffast-math -fno-rtti -I$BX/include sim.cpp ../ow/*.o -o ../sim.wasm -mexec-model=reactor -Wl,--strip-all,--export-dynamic,--gc-sections,--initial-memory=100663296,--max-memory=402653184,-z,stack-size=2097152 && ls -la ../sim.wasm && (printf '// Sandcastle engine, compiled from engine-source.txt\nself.ENGINE_WASM="'; base64 -w0 ../sim.wasm; printf '";\n') > ../site/engine.js
+else mkdir -p ../o; for f in $BX/src/*.c; do n=$(basename $f .c); [ -f ../o/$n.o ] || clang -O2 -std=gnu17 -DNDEBUG -D_GNU_SOURCE -I$BX/include -I$BX/src -c $f -o ../o/$n.o; done; clang++ -O3 -g -std=c++17 -ffast-math -fno-exceptions -I$BX/include ${2:-t1.cpp} ../o/*.o -o ../t1 -lm -lpthread; fi
+
+---- timer_wasm.c
+// single-threaded stand-ins for Box3D's platform layer
+#include "box3d/base.h"
+#include "core.h"
+#include "platform.h"
+#include <stddef.h>
+#include <stdint.h>
+uint64_t b3GetTicks( void ){ return 0; }
+float b3GetMilliseconds( uint64_t t ){ (void)t; return 0; }
+float b3GetMillisecondsAndReset( uint64_t* t ){ (void)t; return 0; }
+void b3Yield( void ){}
+void b3Sleep( int ms ){ (void)ms; }
+static int s_dummy;
+b3Mutex* b3CreateMutex( void ){ return (b3Mutex*)&s_dummy; }
+void b3DestroyMutex( b3Mutex* m ){ (void)m; }
+void b3LockMutex( b3Mutex* m ){ (void)m; }
+void b3UnlockMutex( b3Mutex* m ){ (void)m; }
+b3Semaphore* b3CreateSemaphore( int n ){ (void)n; return (b3Semaphore*)&s_dummy; }
+void b3DestroySemaphore( b3Semaphore* s ){ (void)s; }
+void b3WaitSemaphore( b3Semaphore* s ){ (void)s; }
+void b3SignalSemaphore( b3Semaphore* s ){ (void)s; }
+b3Thread* b3CreateThread( b3ThreadFunction* f, void* c, const char* n ){ (void)f; (void)c; (void)n; return NULL; }
+void b3JoinThread( b3Thread* t ){ (void)t; }
+uint32_t b3Hash( uint32_t h, const uint8_t* d, int n ){ for ( int i = 0; i < n; i++ ) h = ( h << 5 ) + h + d[i]; return h; }
+
+---- vec.h
+// Reused unchanged from Burst flood town: vectors and the exact stress solve (block sparse LDL^T, 6 motions per piece)
+struct V3{float x,y,z;};
+static inline V3 operator+(V3 a,V3 b){return{a.x+b.x,a.y+b.y,a.z+b.z};}
+static inline V3 operator-(V3 a,V3 b){return{a.x-b.x,a.y-b.y,a.z-b.z};}
+static inline V3 operator*(float s,V3 a){return{s*a.x,s*a.y,s*a.z};}
+static inline float dot(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static inline V3 crs(V3 a,V3 b){return{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+static inline float len(V3 a){return sqrtf(dot(a,a));}
+static inline V3 nrm(V3 a){float l=len(a);return l>1e-9f?(1/l)*a:V3{0,1,0};}
+static inline b3Vec3 B_(V3 a){return{a.x,a.y,a.z};}
+static inline V3 W_(b3Vec3 a){return{a.x,a.y,a.z};}
+struct Q4{float x,y,z,w;};
+static inline V3 rot(Q4 q,V3 v){V3 u={q.x,q.y,q.z};V3 t=2*crs(u,v);return v+q.w*t+crs(u,t);}
+static inline V3 irot(Q4 q,V3 v){return rot({-q.x,-q.y,-q.z,q.w},v);}
+
+---- beach.h
+// The beach: water and sand on one grid. Lengths are decimetres (1 unit = 10 cm), kilograms, seconds.
+//  Water: shallow-water equations on a staggered grid, momentum-conserving (Stelling & Duinmeijer 2003), from Burst flood town.
+//  Sand: height field with moisture. Fast water picks sand up, carries it and drops it; slopes steeper than the sand can hold slide.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <vector>
+#include <algorithm>
+static float G=98.f;                       // real gravity in decimetres
+static const float RHO=1.f;                // 1 kg per cubic decimetre
+static const int NX=192,NZ=300,NC=NX*NZ;
+static const float DX=1/3.f,IDX=3.f,WX=NX/3.f,WZ=100;
+static inline float cl(float x,float a,float b){return x<a?a:x>b?b:x;}
+static inline int C(int i,int k){return k*NX+i;}
+static uint32_t rs=1;
+static float rnd(){rs^=rs<<13;rs^=rs>>17;rs^=rs<<5;return(rs>>8)*(1.f/16777216.f);}
+static float smooth(float a,float b,float x){x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x);}
+
+// cell centres: bed = sand surface, base0 = the untouched beach, b_ = what the water stands on (sand or castle), h = water depth
+static float bed[NC],base0[NC],b_[NC],top_[NC],h[NC],ze[NC],qu[NC],qw[NC],un[NC],wn[NC],foam[NC],fo2[NC],hitv[NC];
+// u[c]: speed through the face between c-1 and c (x). w[c]: through the face between c-NX and c (z).
+static float u[NC],w[NC];
+static float cs[NC],conc[NC];              // sand carried by the water (thickness), and per unit of depth
+static float wt[NC],wt2[NC],dz_[NC];       // moisture 0 dry .. .4 damp .. 1 soaked
+static float trail[NC],trailNow[NC];       // how far the last wave came
+static int16_t own[NC];                    // castle piece standing on this cell, or -1
+static int z0w=0,z1w=0;static float maxS=0;
+static float seaLost=0;                    // sand washed out of the far edge
+static float bilin(const float*f,float x,float z){float a=cl(x*IDX-.5f,0,NX-1.001f),b=cl(z*IDX-.5f,0,NZ-1.001f);int i=(int)a,k=(int)b;a-=i;b-=k;const float*p=f+C(i,k);return(p[0]*(1-a)+p[1]*a)*(1-b)+(p[NX]*(1-a)+p[NX+1]*a)*b;}
+
+// ---- waves from the open sea
+struct Wave{float t0,H,dur,x0,focus;};
+static Wave wv[8];static int nw=0;static float seaT=0,tide=0,tideTo=0,idle=.12f;
+static const float SEA0=-4.2f;             // sea bed at the far edge
+static float seaV[NX],seaH[NX];
+static float sech2(float x){if(fabsf(x)>9)return 0;float c=coshf(x);return 1/(c*c);}
+static float etaIn(float x,float t){
+  float e=idle*(sinf(t*1.9f)+.5f*sinf(t*3.1f+x*.09f));
+  for(int i=0;i<nw;i++){const Wave&v=wv[i];float s=(t-v.t0)/v.dur;float A=v.H*(1-v.focus+v.focus*1.7f*expf(-(x-v.x0)*(x-v.x0)/(15.f*15.f)));e+=A*(sech2(s)-.2f*sech2((s+2.3f)/1.2f));}
+  return e;}
+
+static void edges(float*f){for(int k=0;k<NZ;k++){f[k*NX]=f[k*NX+1];f[k*NX+NX-1]=f[k*NX+NX-2];}}
+#define ROW _Pragma("clang loop vectorize(enable) interleave(disable)") for
+// (bed friction uses depth^1.25, with the quarter power replaced by straight lines: it is much faster)
+// One water step. Column 0, column NX-1 and row 0 are a border; the loops are written without branches so the phone can do 4 cells at once.
+static bool act_[NZ+2];   // rows with water in or near them; the rest are skipped
+static void waterSub(float dt){
+  const float gd=G*dt*IDX,EPS=1e-3f,FR=G*1.6e-4f*dt,dd=dt*IDX;
+  int z1=1;for(int k=NZ-2;k>=1;k--){float m=0;const float*r=h+k*NX;ROW(int i=0;i<NX;i++)m+=r[i];if(m>1e-3f){z1=k;break;}}
+  z1=std::min(z1+2,NZ-2);z1w=z1;const int z0=1;
+  {static bool wet[NZ];for(int k=0;k<NZ;k++){float m=0;const float*r=h+k*NX;ROW(int i=0;i<NX;i++)m+=r[i];wet[k]=m>1e-4f;}for(int k=0;k<NZ;k++){bool on=k<4;for(int d=-2;d<=2&&!on;d++)if(k+d>=0&&k+d<NZ&&wet[k+d])on=true;act_[k]=on;if(!on){const int r=k*NX;for(float*f:{u,w,qu,qw,un,wn,conc})memset(f+r,0,NX*4);if(k<=z1)ROW(int c=r;c<r+NX;c++)un[c]=1;}}}
+  for(int k=z0;k<=z1;k++){int r=k*NX;h[r]=h[r+1];h[r+NX-1]=h[r+NX-2];b_[r]=b_[r+1];b_[r+NX-1]=b_[r+NX-2];w[r]=w[r+1];w[r+NX-1]=w[r+NX-2];u[r+1]=u[r+NX-1]=u[r]=0;}
+  memcpy(h,h+NX,NX*4);memcpy(b_,b_+NX,NX*4);memcpy(u,u+NX,NX*4);
+  {int e=C(0,z1+2);ROW(int c=0;c<e;c++)ze[c]=b_[c]+h[c];}
+  for(int i=0;i<NX;i++){ // open sea: let the wave in, and let what comes back leave (Riemann invariants)
+    int c=C(i,1);float d0=std::max(.5f,tide-b_[c]),e=etaIn((i+.5f)*DX,seaT),c0=sqrtf(G*d0),ci=sqrtf(G*std::max(.2f,d0+e)),c1=sqrtf(G*std::max(.05f,h[c]));
+    seaV[i]=4*ci-2*c0-2*c1;seaH[i]=std::max(.2f,d0+e);}
+  auto flux=[&](){for(int k=z0;k<=z1+1;k++){if(!act_[k])continue;int r=k*NX;
+      ROW(int c=r+1;c<r+NX;c++){float bm=std::max(b_[c],b_[c-1]),hh=u[c]>0?ze[c-1]:ze[c];qu[c]=u[c]*std::max(0.f,hh-bm);}
+      ROW(int c=r;c<r+NX;c++){float bm=std::max(b_[c],b_[c-NX]),hh=w[c]>0?ze[c-NX]:ze[c];qw[c]=w[c]*std::max(0.f,hh-bm);}}
+    for(int i=0;i<NX;i++){int c=C(i,1);w[c]=seaV[i];qw[c]=seaV[i]*(seaV[i]>0?seaH[i]:h[c]);}};
+  flux();float ms=0;
+  for(int k=z0;k<=z1;k++){if(!act_[k])continue;const int r=k*NX;
+    ROW(int c=r+2;c<=r+NX-2;c++){int l=c-1;float bm=std::max(b_[c],b_[l]),zl=std::max(ze[l],bm),zr=std::max(ze[c],bm),hf=std::max(zl,zr)-bm,U=u[c],hb=.5f*(h[c]+h[l]);
+      float qr=.5f*(qu[c]+qu[c+1]),ql=.5f*(qu[c]+qu[l]),qt=.5f*(qw[c+NX]+qw[l+NX]),qb=.5f*(qw[c]+qw[l]);
+      float ad=std::min(qr,0.f)*(u[c+1]-U)-std::max(ql,0.f)*(u[l]-U)+std::min(qt,0.f)*(u[c+NX]-U)-std::max(qb,0.f)*(u[c-NX]-U);
+      ad=hb>.01f?ad/std::max(hb,.01f):0;float W=.25f*(w[c]+w[l]+w[c+NX]+w[l+NX]);
+      float v=U-dd*ad-gd*(zr-zl);float sp=sqrtf(v*v+W*W);v/=1+FR*sp/(hf*(.45f+.55f*std::min(hf,1.f)+.13f*std::max(hf-1,0.f))+.004f);v=std::min(std::max(v,-45.f),45.f);v=hf<EPS||fabsf(v)<1e-5f?0:v;un[c]=v;}
+    un[r]=un[r+1]=un[r+NX-1]=0;
+    ROW(int c=r+1;c<=r+NX-2;c++){int l=c-NX;float bm=std::max(b_[c],b_[l]),zl=std::max(ze[l],bm),zr=std::max(ze[c],bm),hf=std::max(zl,zr)-bm,U=w[c],hb=.5f*(h[c]+h[l]);
+      float qr=.5f*(qw[c]+qw[c+NX]),ql=.5f*(qw[c]+qw[l]),qt=.5f*(qu[c+1]+qu[l+1]),qb=.5f*(qu[c]+qu[l]);
+      float ad=std::min(qr,0.f)*(w[c+NX]-U)-std::max(ql,0.f)*(w[l]-U)+std::min(qt,0.f)*(w[c+1]-U)-std::max(qb,0.f)*(w[c-1]-U);
+      ad=hb>.01f?ad/std::max(hb,.01f):0;float W=.25f*(u[c]+u[l]+u[c+1]+u[l+1]);
+      float v=U-dd*ad-gd*(zr-zl);float sp=sqrtf(v*v+W*W);v/=1+FR*sp/(hf*(.45f+.55f*std::min(hf,1.f)+.13f*std::max(hf-1,0.f))+.004f);v=std::min(std::max(v,-45.f),45.f);v=hf<EPS||fabsf(v)<1e-5f?0:v;wn[c]=v;}
+    wn[r]=wn[r+1];wn[r+NX-1]=wn[r+NX-2];}
+  for(int k=z0;k<=z1;k++){if(!act_[k])continue;int r=k*NX;ROW(int c=r+1;c<r+NX-1;c++){float a=fabsf(un[c]),b=fabsf(wn[c]);ms=std::max(ms,std::max(a,b)+sqrtf(G*h[c]));}}
+  for(int k=1;k<=z1;k++)if(act_[k]){const int r=k*NX;memcpy(u+r,un+r,NX*4);if(k>1)memcpy(w+r,wn+r,NX*4);}maxS=ms;flux();
+  // never let more water leave a cell than it holds; the sand it carries goes with it
+  for(int k=z0;k<=z1+1;k++){if(!act_[k]){ROW(int c=k*NX;c<k*NX+NX;c++)un[c]=1;continue;}int r=k*NX;qu[r+1]=qu[r+NX-1]=qu[r]=0;
+    ROW(int c=r;c<r+NX-1;c++){float o=(std::max(0.f,-qu[c])+std::max(0.f,-qw[c])+std::max(0.f,qu[c+1])+std::max(0.f,qw[c+NX]))*dd;un[c]=o>h[c]?h[c]/std::max(o,1e-9f):1.f;conc[c]=h[c]>1e-4f?cs[c]/std::max(h[c],1e-4f):0;}}
+  for(int i=0;i<NX;i++){un[i]=1;conc[i]=0;}
+  for(int k=z1+1;k>=z0;k--){if(!act_[k])continue;int r=k*NX;ROW(int c=r+1;c<r+NX-1;c++){qw[c]*=qw[c]>0?un[c-NX]:un[c];}for(int c=r+NX-2;c>r+1;c--)qu[c]*=qu[c]>0?un[c-1]:un[c];}
+  for(int i=1;i<NX-1;i++){int c=C(i,1);if(qw[c]<0)seaLost-=dd*qw[c]*conc[c]*DX*DX;}
+  for(int k=z0;k<=z1;k++){if(!act_[k])continue;int r=k*NX;ROW(int c=r+1;c<r+NX-1;c++){float a=qu[c],b=qu[c+1],e=qw[c],f=qw[c+NX];
+      float s=(a>0?a*conc[c-1]:a*conc[c])-(b>0?b*conc[c]:b*conc[c+1])+(e>0?e*conc[c-NX]:e*conc[c])-(f>0?f*conc[c]:f*conc[c+NX]);
+      float H=std::max(0.f,h[c]+dd*(a-b+e-f));h[c]=H<1e-5f?0:H;float S=cs[c]+dd*s;cs[c]=S<1e-12f?0:S;}}
+  for(int k=NZ-4;k<NZ;k++)for(int i=0;i<NX;i++)h[C(i,k)]*=1-cl(dt*9,0,1);
+  seaT+=dt;}
+
+// ---- sand
+static float SCOUR=5.f;
+static float Ke=.0085f,Uc2=30.f,Kcap=.0036f;
+// steepest slope this sand can hold: loose when dry, a proper sandcastle when damp, soup when soaked
+static inline float hold(float m){return .62f+5.65f*std::min(m,.2f)-3.86f*std::min(std::max(m-.62f,0.f),.36f);}
+static inline void setBed(int c){b_[c]=own[c]>=0?std::max(bed[c],top_[c]):bed[c];}
+static uint8_t tint[NC*4];static float pal[16][3];static bool tintNew=true;   // colour of the beach surface
+static void tintAt(int c,int col,float thick){uint8_t*t=tint+c*4;if(col){float k=std::min(1.f,thick/.12f);if(t[3]<8)for(int q=0;q<3;q++)t[q]=(uint8_t)(sqrtf(pal[col][q])*255);else for(int q=0;q<3;q++)t[q]+=(uint8_t)0+(int)((sqrtf(pal[col][q])*255-t[q])*k);t[3]+=(int)((255-t[3])*k);tintNew=true;}else if(t[3]){t[3]=(uint8_t)(t[3]*(1-std::min(1.f,thick/.35f)));tintNew=true;}}
+static float lim_[NC],cas[NC],fl[NC];static bool foot[NC];   // foot: cells at the foot of the castle
+static bool footWet=false;static float sink=1,stir=0;   // sink: how fast water soaks away into the ground, 0 = it stays. stir: seconds since the sand near a castle was touched
+static int handRow=0,slideRow=0;   // rows further up the beach than any water, hand or slide are left alone, to save time
+static void sandStep(float dt){
+  const int K0=42,K1=std::min(NZ-1,std::max(std::max(z1w,handRow),slideRow)+5);if(tide<9)handRow=std::max(0,handRow-1);
+  footWet=false;
+  for(int k=1;k<=z1w;k++)if(act_[k])for(int c=k*NX+1;c<k*NX+NX-1;c++){float H=h[c];   // pick up and drop
+    if(H<.012f){if(cs[c]>0&&own[c]<0){bed[c]+=cs[c];cs[c]=0;b_[c]=bed[c];}continue;}if(own[c]>=0)continue;
+    float U=.5f*(u[c]+u[c+1]),W=.5f*(w[c]+w[c+NX]),s2=U*U+W*W;float loose=bed[c]>base0[c]+.12f?1.f:.22f;if(foot[c]){footWet=true;loose=SCOUR;for(int q:{1,-1,NX,-NX}){int n=c+q;if(h[n]>.03f){float a=.5f*(u[n]+u[n+1]),e=.5f*(w[n]+w[n+NX]);s2=std::max(s2,a*a+e*e);}}s2*=1.5f;}   // water swirls and digs at the foot of the castle
+    if(s2<=Uc2&&cs[c]<=0)continue;
+    float ex=(s2-Uc2)/(.45f+sqrtf(H)),cap=ex>0?std::min(.3f*H,Kcap*ex*std::min(H,1.5f)):0;
+    if(cap>cs[c]){float e=std::min(std::min(Ke*ex*loose*(.55f+.9f*wt[c])*dt,cap-cs[c]),std::max(0.f,bed[c]-base0[c]+6.f));bed[c]-=e;cs[c]+=e;if(tint[c*4+3])tintAt(c,0,e);}
+    else{float d=cs[c]<1e-6f&&cap<=0?cs[c]:(cs[c]-cap)*std::min(1.f,1.3f*dt/H);bed[c]+=d;cs[c]-=d;}b_[c]=bed[c];}
+  // moisture: soaks in from the water, creeps sideways through a wall, drains again
+  const float in=std::min(1.f,1.6f*dt),creep=std::min(.2f,.75f*dt*IDX*IDX),dr=.035f*dt,dq=.03f*dt;edges(wt);
+  for(int k=K0;k<K1;k++){int r=k*NX;ROW(int c=r+1;c<r+NX-1;c++){float m=wt[c],a=wt[c-1]+wt[c+1]+wt[c-NX]+wt[c+NX]-4*m,n=m+creep*std::max(a,0.f),keep=tide+.8f>bed[c]?.8f:.44f;n-=n>keep?dr+(n-keep)*dq:0;float v2=u[c]*u[c]+w[c]*w[c],full=v2>14?1.f:std::max(m,.66f);wt2[c]=h[c]>.03f?m+(full-m)*in:n;}}
+  for(int k=K0;k<K1;k++)memcpy(wt+k*NX+1,wt2+k*NX+1,(NX-2)*4);
+  // slopes that are too steep slide, a little each step, so it looks like a slump and not a jump
+  const int c0=(K0-1)*NX,c1=K1*NX;
+  ROW(int c=c0;c<c1+NX;c++)lim_[c]=cas[c]>0?1.35f*hold(std::min(wt[c],.8f)):hold(wt[c]);
+  static const int dn[4]={1,NX,NX+1,NX-1};static const float ds[4]={DX,DX,DX*1.4142f,DX*1.4142f},wg[4]={.17f,.17f,.085f,.085f};
+  for(int it=0;it<2;it++){memset(dz_+c0,0,(c1+NX-c0)*4);
+    for(int q=0;q<4;q++){const int n=dn[q];const float D=ds[q],g=wg[q];
+      ROW(int c=c0;c<c1-1;c++){float d=bed[c]-bed[c+n],hi=d>0?lim_[c]:lim_[c+n],e=std::max(0.f,fabsf(d)-hi*D)*g;float into=d>0?cas[c+n]-cas[c]:cas[c]-cas[c+n];e=into>0?0:e;fl[c]=d>0?e:-e;}
+      for(int k=K0-1;k<K1;k++){fl[k*NX+NX-1]=0;if(q!=1)fl[k*NX]=0;if(q==3)fl[k*NX+1]=0;if(q==2)fl[k*NX+NX-2]=0;}
+      ROW(int c=c0;c<c1-1;c++)dz_[c]-=fl[c];
+      ROW(int c=c0+n;c<c1-1+n;c++)dz_[c]+=fl[c-n];}
+    ROW(int c=c0;c<c1+NX;c++){bed[c]+=dz_[c];b_[c]=std::max(bed[c],top_[c]);}
+    if(it)for(slideRow=K1;slideRow>K0;slideRow--){float m=0;for(int c=slideRow*NX;c<slideRow*NX+NX;c++)m=std::max(m,fabsf(dz_[c]));if(m>1e-5f)break;}}
+  // water sinks into the sand above sea level
+  const float sinkdt=dt*sink;
+  for(int k=1;k<=z1w;k++){int r=k*NX;ROW(int c=r;c<r+NX;c++){float s=(bed[c]+h[c]>tide+.25f&&bed[c]>tide-3)?sinkdt*(.10f-.05f*wt[c]):0;h[c]=std::max(0.f,h[c]-s);trailNow[c]=h[c]>.04f?1:trailNow[c];}}}
+
+static float land_(float x,float z){float y=z<30?SEA0*powf(1-z/30,1.15f):(z-30)*.050f+std::max(0.f,z-86)*std::min(1.f,(z-86)/7)*.19f;y+=.07f*sinf(x*.33f+1)*sinf(z*.21f)+.05f*sinf(x*.13f+z*.3f);if(z<30)y=std::min(y,-.0f+.0f*z);return y;}
+static void makeBeach(){for(int k=0;k<NZ;k++)for(int i=0;i<NX;i++){int c=C(i,k);bed[c]=base0[c]=land_((i+.5f)*DX,(k+.5f)*DX);wt[c]=bed[c]<.8f?1:bed[c]<1.4f?1-.6f*(bed[c]-.8f)/.6f:.4f-.32f*smooth(1.6f,3.2f,bed[c]);own[c]=-1;top_[c]=-99;cas[c]=0;foot[c]=false;b_[c]=bed[c];h[c]=std::max(0.f,tide-bed[c]);}
+  for(float*f:{u,w,cs,foam,hitv,trail,trailNow})memset(f,0,sizeof bed);memset(tint,0,sizeof tint);tintNew=true;handRow=NZ+30;slideRow=0;seaT=0;nw=0;seaLost=0;}
+// ---- the player's hands. Each stroke works from the shape it started on, so going over a line again in one stroke does no harm.
+static int curCol=0;static float strokeBase[NC];static float bucket=0;
+static void strokeBegin(){memcpy(strokeBase,bed,sizeof bed);}
+static const float DEEP=5.5f,HIGH=11.f;   // how far below and above the untouched beach you can go
+static inline bool frozen(int i,int k){for(int q=-1;q<=1;q++)for(int s=-1;s<=1;s++){int I=i+q,L=k+s;if(I>=0&&L>=0&&I<NX&&L<NZ&&own[C(I,L)]>=0)return true;}return false;}   // sand right under and beside a castle stays put
+template<class F>static void brush(float x,float z,float r,F f){int R=(int)(r*IDX)+1,a=(int)(x*IDX),b=(int)(z*IDX);handRow=std::max(handRow,b+R+90);stir=2;for(int k=std::max(2,b-R);k<=std::min(NZ-3,b+R);k++)for(int i=std::max(2,a-R);i<=std::min(NX-3,a+R);i++){float px=(i+.5f)*DX-x,pz=(k+.5f)*DX-z,d=hypotf(px,pz)/r;if(d<1&&!frozen(i,k))f(C(i,k),smooth(1,.45f,d));}}
+// dig (0) or raise (1), straight to the given depth below or above the shape the stroke started on (the page passes endless=1); sand goes into the bucket or comes out of it
+static float hand(float x,float z,int mode,float r,float depth,bool endless){float moved=0,f=1;
+  auto goal=[&](int c,float g){return mode?std::min(strokeBase[c]+depth*g,base0[c]+HIGH):std::max(strokeBase[c]-depth*g,base0[c]-DEEP);};
+  if(mode&&!endless){brush(x,z,r,[&](int c,float g){moved+=std::max(0.f,goal(c,g)-bed[c]);});moved*=DX*DX;if(moved<=0)return 0;f=std::min(1.f,bucket/moved);if(f<=.001f)return 0;moved=0;}
+  brush(x,z,r,[&](int c,float g){float t=goal(c,g),o=bed[c];if(mode?t>o:t<o){float dl=(t-o)*f;moved+=fabsf(dl);bed[c]=o+dl;if((mode&&curCol)||tint[c*4+3])tintAt(c,mode?curCol:0,fabsf(dl));if(mode)wt[c]=std::max(wt[c]*.3f+.28f,std::min(wt[c],.45f));else wt[c]=std::max(wt[c],.4f);b_[c]=bed[c];}});
+  moved*=DX*DX;if(!endless||!mode)bucket=std::max(0.f,bucket+(mode?-moved:moved));return moved;}
+// bring the sand to one level: high spots go into the bucket, low spots are filled from it
+static float level_(float x,float z,float r,float y,bool endless){float cut=0,fill=0;brush(x,z,r,[&](int c,float g){float d=(std::min(std::max(y,base0[c]-DEEP),base0[c]+HIGH)-bed[c])*.30f*g;(d>0?fill:cut)+=fabsf(d);});cut*=DX*DX;fill*=DX*DX;float f=endless||fill<=0?1:std::min(1.f,(bucket+cut)/fill);
+  brush(x,z,r,[&](int c,float g){float d=(std::min(std::max(y,base0[c]-DEEP),base0[c]+HIGH)-bed[c])*.30f*g;if(d>0)d*=f;bed[c]+=d;wt[c]=std::max(wt[c],.38f);b_[c]=bed[c];});bucket=std::max(0.f,bucket+cut-fill*f);return cut+fill*f;}
+// pat it smooth: sand only moves between neighbours
+static float smooth_(float x,float z,float r){float mv=0;for(int it=0;it<3;it++)for(int dir=0;dir<2;dir++){const int n=dir?NX:1;brush(x,z,r,[&](int c,float g){if(own[c+n]>=0)return;float m=.24f*g*(bed[c]-bed[c+n]);bed[c]-=m;bed[c+n]+=m;b_[c]=bed[c];b_[c+n]=bed[c+n];mv+=fabsf(m);});}return mv*DX*DX;}
+static void pour_(float x,float z,float r,float v){float s=0;int R=(int)(r*IDX)+1,a=(int)(x*IDX),b=(int)(z*IDX);for(int p=0;p<2;p++)for(int k=std::max(2,b-R);k<=std::min(NZ-6,b+R);k++)for(int i=std::max(2,a-R);i<=std::min(NX-3,a+R);i++){float d=hypotf((i+.5f)*DX-x,(k+.5f)*DX-z)/r;int c=C(i,k);if(d>=1||own[c]>=0)continue;float g=1-d*d;if(!p)s+=g;else{h[c]+=v*g/s*IDX*IDX;foam[c]=std::min(.7f,foam[c]+.06f);}}}
+static double sandTotal(){double s=0;for(int c=0;c<NC;c++)s+=bed[c]+cs[c];return s*DX*DX+bucket+seaLost;}
+
+---- castle.h
+// The sandcastle. A mould starts as a solid shape cut into a few large pieces. The moment water works on it, it becomes a block of small
+// sand cells (voxels, about 2 cm) that wash away one by one. What real sand cliffs do, in the same order:
+//   1. moving water cuts a notch at the foot, faster where the sand is soaked and the flow is quick
+//   2. sand that hangs out too far over the notch lets go and drops as clumps
+//   3. when the foot can no longer carry the weight, or the weight leans past it, everything above breaks off and topples (Box3D)
+//   4. falling pieces shatter into clumps, clumps break into smaller ones, and those settle into the beach or cloud the water
+#include "box3d/box3d.h"
+static const float SAND=1.6f;              // damp sand, kg per cubic decimetre
+struct Vox{int nx=0,ny=0,nz=0;float s=.22f,ox=0,oy=0,oz=0,du=0;std::vector<uint8_t>d,wet,pid,dk;std::vector<int8_t>sup;int first=0;bool dirty=false,moved=false;float hot=0;int turn=0;
+  inline int at(int i,int j,int k)const{return(j*nz+k)*nx+i;}};
+struct Piece{int n;V3 p[24];V3 c;float vol,m,I[9];int bl,cl,kind,lay;float y0,y1,hu,left;int win0;bool win;V3 ax;b3ShapeId sh;bool rest;V3 hull[14];int nh;V3 g;};
+struct Cluster{b3BodyId id;bool alive,fixed,awake;std::vector<int>p;float m;V3 com;float I[9];V3 pos,wc,v,om;Q4 q;int bl;float age,hit;bool wetnow;};
+struct Building{float x,y,z,vol;int p0,p1,type;float rot,r,H,len,left;bool gone;int on,col,topstyle;Vox v;bool dam,chg;float th,kA,kB,slope,eA,eB;int style,join[2];std::vector<int>cells;std::vector<int>kids;};
+static std::vector<Piece>P;static std::vector<Cluster>K;static std::vector<Building>H;
+static b3WorldId world={0};static b3BodyId land;static b3HeightFieldData*hf=nullptr;static bool landMade=false;static float landAge=0;
+static float ev[256*6];static int nev=0;static void event(V3 p,int kind,float s){if(nev<256){float*e=ev+6*nev++;e[0]=p.x;e[1]=p.y;e[2]=p.z;e[3]=kind;e[4]=s;}}
+
+// ------------------------------------------------------------ making the shapes
+static int solid(const V3*lo,const V3*hi,int n,int kind,int lay,V3 ax){ // a chunk between a bottom and a top outline with the same number of corners
+  Piece p;memset((void*)&p,0,sizeof p);p.n=n;p.kind=kind;p.lay=lay;p.ax=ax;p.bl=H.size();p.cl=-1;p.left=1;p.win=true;
+  V3 o=lo[0];double vol=0,c[3]={0,0,0};auto tet=[&](V3 a,V3 b,V3 d){a=a-o;b=b-o;d=d-o;double v=dot(a,crs(b,d))/6;vol+=v;V3 s=a+b+d;c[0]+=v*s.x/4;c[1]+=v*s.y/4;c[2]+=v*s.z/4;};
+  for(int i=1;i+1<n;i++){tet(lo[0],lo[i],lo[i+1]);tet(hi[0],hi[i+1],hi[i]);}for(int i=0;i<n;i++){int j=(i+1)%n;tet(lo[i],hi[i],hi[j]);tet(lo[i],hi[j],lo[j]);}
+  if(vol<0){vol=-vol;for(double&x:c)x=-x;}for(double&x:c)x/=vol;p.vol=vol;p.m=vol*SAND;p.c=o+V3{(float)c[0],(float)c[1],(float)c[2]};p.g=p.c;
+  p.y0=1e9;p.y1=-1e9;for(int i=0;i<n;i++){p.p[i]=lo[i]-p.c;p.p[i+n]=hi[i]-p.c;p.y0=fminf(p.y0,lo[i].y);p.y1=fmaxf(p.y1,hi[i].y);p.hu=fmaxf(p.hu,fmaxf(len(p.p[i]),len(p.p[i+n])));}P.push_back(p);return P.size()-1;}
+static float squareness(float a){return 1/fmaxf(fabsf(cosf(a)),fabsf(sinf(a)));}   // from a circle to the square around it
+static void tower(float r0,float r1,float Ht,int ns,int nl,int kind,bool sq,float turn){ // rings of wedges, each ring cracked at slightly different places
+  float a0=sq?turn:rnd()*6.28f;auto S=[&](float g){return sq?squareness(g-turn):1.f;};std::vector<float>ang(ns);std::vector<std::vector<float>>y(nl+1,std::vector<float>(ns));for(int i=0;i<ns;i++)ang[i]=a0+(i+(sq?0:(rnd()-.5f)*.35f))*6.2832f/ns;
+  for(int j=0;j<=nl;j++)for(int i=0;i<ns;i++)y[j][i]=Ht*j/nl+((j&&j<nl)?(rnd()-.5f)*.55f*Ht/nl:0);auto R=[&](float h_){return r0+(r1-r0)*h_/Ht;};
+  for(int j=0;j<nl;j++)for(int i=0;i<ns;i++){int q=(i+1)%ns;float a=ang[i],b=ang[q];if(b<=a+1e-3f)b+=6.2832f;const int M=4;V3 lo[6],hi[6];lo[0]={0,Ht*j/nl,0};hi[0]={0,Ht*(j+1)/nl,0};
+      for(int m=0;m<=M;m++){float f=(float)m/M,g=a+(b-a)*f,yl=y[j][i]+(y[j][q]-y[j][i])*f,yh=y[j+1][i]+(y[j+1][q]-y[j+1][i])*f,s=S(g);lo[m+1]={s*R(yl)*cosf(g),yl,s*R(yl)*sinf(g)};hi[m+1]={s*R(yh)*cosf(g),yh,s*R(yh)*sinf(g)};}
+      solid(lo,hi,M+2,kind,j,{0,0,0});}}
+static int block(V3 a,V3 b,float th,float y0,float y1,int kind,int lay,float kA=0,float kB=0){V3 d=b-a;d.y=0;d=nrm(d);V3 s={-d.z,0,d.x},lo[4],hi[4];for(int q=0;q<4;q++){bool A=q==0||q==3;float e=(q<2?-1:1)*th*.5f;V3 v=(A?a:b)+e*s+(e*(A?kA:kB))*d;lo[q]={v.x,y0,v.z};hi[q]={v.x,y1,v.z};}return solid(lo,hi,4,kind,lay,s);}
+
+// ------------------------------------------------------------ the shape as a distance: positive inside the sand
+static float inside(const Building&b,float x,float y,float z){const float cs_=cosf(b.rot),sn=sinf(b.rot),a=x*cs_+z*sn,q=-x*sn+z*cs_,Ht=b.H,r=b.r;
+  auto teeth=[&](float along,float L,int m){float w=L/m,f=along/w;f-=floorf(f);return .29f*w-fabsf(f-.5f)*w;};   // battlements: distance into a tooth
+  const float up=.74f;if(b.type==2){float f=cl(y/Ht,0,1);return fminf((r*(1-f*.93f)-hypotf(x,z))*.9f,Ht+.25f-y);}
+  if(b.type==0||b.type==5||b.type==1){float t=b.type==1?.88f:b.type==5?.80f:.82f,R=r*(1-(1-t)*cl(y/Ht,0,1)),e=b.type==1?R-fmaxf(fabsf(a),fabsf(q)):R-hypotf(x,z);if(y<=Ht)return fminf(e,(b.topstyle||y<Ht-.5f)?Ht-y:fmaxf(Ht-y,-.5f));
+    if(b.topstyle)return Ht-y;float g=fminf(e,.54f-e),L,s;if(b.type==1){L=2*R;bool ax=fabsf(a)>fabsf(q);s=teeth((ax?q:a)+R,L,std::max(1,(int)roundf(L/1.25f)));}else{L=6.2832f*R;s=teeth((atan2f(z,x)+3.1416f)*R,L,4*std::max(1,(int)roundf(L/4/1.25f)));}return fminf(fminf(g,s),Ht+up-y);}
+  // walls and gates. a runs along, q across; the ends can be cut at an angle (kA, kB) so that neighbours meet without a gap or an overlap
+  const bool W=b.type==3;float hl=W?b.len*.5f:1.3f+1.5f*r,Y=W?y-b.slope*a:y,ht=b.th*.5f,eq=ht-fabsf(q),e;
+  if(W){float eb=(hl+b.eB+q*b.kB-a)/sqrtf(1+b.kB*b.kB),ea=(a+hl+b.eA-q*b.kA)/sqrtf(1+b.kA*b.kA);e=fminf(fminf(ea,eb),eq);}else{e=fminf(hl-fabsf(a),eq);float g=Ht*.62f,rr=1.3f,ay=g-rr;e=fminf(e,Y<ay?fabsf(a)-rr:hypotf(a,Y-ay)-rr);}
+  const int st=W?b.style:0;const float ends=W?fminf((hl+b.eB+q*b.kB-a),(a+hl+b.eA-q*b.kA)):hl-fabsf(a);
+  // teeth and spikes are spaced along their own edge, which is longer on the outside of a bend
+  const float qr=W&&b.th>1.25f?(q>0?1:-1)*(ht-.3f):0,a0=-hl+qr*b.kA,Le=fmaxf(.5f,hl+qr*b.kB-a0);
+  if(st==1){float rr=fminf(ht,1.1f),m=fmaxf(fabsf(q)-(ht-rr),0);return Y<Ht-rr?e:fminf(ends,rr-hypotf(m,Y-(Ht-rr)));}                       // rounded top
+  if(st==2){float base=Ht-.95f;if(Y<base-.4f)return e;float w=Le/fmaxf(1,roundf(Le/.95f)),f=(a-a0)/w;f=(f-floorf(f)-.5f)*w;float qq=b.th>1.9f?fabsf(q)-(ht-.45f):q,cr=fminf(.46f,ht),cone=(cr*(1-(Y-base)/1.15f)-hypotf(f,qq))*.88f;return fminf(ends+.2f,fmaxf(fminf(e,base-Y),fminf(cone,Y-base+.4f)));}   // spikes
+  if(st==3)return fminf(Y>Ht-.42f?fminf(ends,eq):fminf(ends,eq-.10f),Ht-Y);                                                                // bricks: a wider row on top
+  if(st==4){float w=2*hl/fmaxf(1,roundf(2*hl/1.7f)),f=(a+hl)/w;f=fabsf((f-floorf(f)-.5f)*w);float rr=.46f,lo=Ht*.34f,hi=fmaxf(lo+.25f,Ht*.80f-rr);float hole=Y<lo?hypotf(fmaxf(f-rr,0),lo-Y)+(f<rr?0:0):Y<hi?f-rr:hypotf(f,Y-hi)-rr;if(Y<lo&&f<rr)hole=lo-Y;return fminf(fminf(e,hole),Ht-Y);}   // arches you can see through
+  if(st==5){float n=fmaxf(1,roundf(2*hl/1.5f)),t=Ht-.62f+.62f*fabsf(sinf((a+hl)/(2*hl)*n*3.1416f));return fminf(e,(t-Y)*.8f);}                // wavy
+  if(Y<=Ht)return fminf(e,fmaxf(Ht-Y,-.5f));int m=std::max(1,(int)roundf(Le/1.2f));float s=teeth(a-a0,Le,m),g=b.th<1.25f?eq:fminf(eq,.46f-eq);return fminf(fminf(fminf(fminf(e,ends),g),s),Ht+.62f-Y);}
+static float hash3(int x,int y,int z){uint32_t n=x*374761393u+y*668265263u+z*2147483647u;n=(n^(n>>13))*1274126177u;return((n^(n>>16))&0xffff)/65535.f;}
+static float bumps(float x,float y,float z){int i=floorf(x),j=floorf(y),k=floorf(z);x-=i;y-=j;z-=k;x=x*x*(3-2*x);y=y*y*(3-2*y);z=z*z*(3-2*z);float r=0;for(int q=0;q<8;q++){int a=q&1,b=q>>1&1,c=q>>2;r+=hash3(i+a,j+b,k+c)*(a?x:1-x)*(b?y:1-y)*(c?z:1-z);}return r-.5f;}
+static const float ISO=112;
+static void makeVox(Building&b){ // turn the mould into sand cells
+  Vox&v=b.v;v.first=b.p0;float R=0,R2=0;const float under=b.type==3?.6f+fabsf(b.slope)*b.len*.5f:0,top=b.H+.8f+(b.type==3?fabsf(b.slope)*b.len*.5f+under:0);for(int i=b.p0;i<b.p1;i++)for(int a=0;a<2*P[i].n;a++){V3 q=P[i].c+P[i].p[a];R=fmaxf(R,fabsf(q.x));R2=fmaxf(R2,fabsf(q.z));}if(b.type==3)R+=.16f,R2+=.16f;
+  v.s=cl(cbrtf(4*R*R2*top/30000.f),.165f,.27f);const float s=v.s;v.nx=2*((int)ceilf((R+.05f)/s)+2);v.nz=2*((int)ceilf((R2+.05f)/s)+2);v.ny=(int)ceilf(top/s)+2;v.ox=-.5f*v.nx*s;v.oz=-.5f*v.nz*s;v.oy=-under;int n=v.nx*v.ny*v.nz;v.d.assign(n,0);v.wet.assign(n,30);v.pid.assign(n,255);v.dk.assign(n,0);v.sup.assign(n,0);
+  struct Pl{V3 n;float d;};std::vector<std::vector<Pl>>pl(b.p1-b.p0);for(int i=b.p0;i<b.p1;i++){Piece&p=P[i];for(int q=0;q<p.n;q++){V3 A=p.c+p.p[q],B=p.c+p.p[(q+1)%p.n],e=B-A;V3 nn=nrm({e.z,0,-e.x});if(len({e.x,0,e.z})<1e-3f)continue;if(nn.x*(p.c.x-A.x)+nn.z*(p.c.z-A.z)>0)nn=-1.f*nn;pl[i-b.p0].push_back({nn,dot(nn,A)});}}
+  double sum=0;const float wob=.55f;for(int j=0;j<v.ny;j++)for(int k=0;k<v.nz;k++)for(int i=0;i<v.nx;i++){float x=v.ox+(i+.5f)*s,y=v.oy+(j+.5f)*s,z=v.oz+(k+.5f)*s,e=inside(b,x,y,z);if(e<-s)continue;int c=v.at(i,j,k);v.d[c]=(uint8_t)cl(ISO+e/s*127,0,255);if(!v.d[c])continue;sum+=v.d[c];
+        float X=x+wob*bumps(x*1.3f,y*1.3f,z*1.3f+9),Y=y+wob*bumps(x*1.3f+31,y*1.3f,z*1.3f),Z=z+wob*bumps(x*1.3f,y*1.3f+57,z*1.3f),bd=1e9;for(int q=b.p0;q<b.p1;q++){const Piece&p=P[q];float m=fmaxf(Y-p.y1,p.y0-Y);for(auto&u_:pl[q-b.p0])m=fmaxf(m,u_.n.x*X+u_.n.z*Z-u_.d);if(m<bd)bd=m,v.pid[c]=q-b.p0;}}
+  v.du=b.vol/sum;b.dam=true;v.dirty=false;
+  // doors and windows are painted dark, and wash off with the sand they are on
+  int top_l=0;for(int i=b.p0;i<b.p1;i++)top_l=std::max(top_l,P[i].lay);for(int i=b.p0;i<b.p1;i++){Piece&p=P[i];int ii=i-b.p0;p.win0=0;if(p.n!=6)continue;int o;float at_,w,ht;if(p.lay==0&&ii==0&&top_l){o=2;at_=.02f;}else if(p.lay&&(ii+p.lay)%2==0){o=p.kind==1?1:2;at_=.32f;}else continue;
+    V3 A=p.p[o],B=p.p[o+1],U=p.p[o+6],W=p.p[o+7],mid=.5f*(A+B),mu=.5f*(U+W);float l=hypotf(B.x-A.x,B.z-A.z),hh=p.p[7].y-p.p[1].y;V3 u_=(1/l)*(B-A);u_.y=0;V3 nn={u_.z,0,-u_.x};if(p.lay){w=fminf(.27f,l*.3f);ht=hh*.26f;}else{w=fminf(.55f,l*.42f);ht=hh*.42f;}V3 c0=p.c+mid+at_*(mu-mid);
+    for(int j=0;j<v.ny;j++)for(int k=0;k<v.nz;k++)for(int x=0;x<v.nx;x++){int c=v.at(x,j,k);if(!v.d[c])continue;V3 q=V3{v.ox+(x+.5f)*s,v.oy+(j+.5f)*s,v.oz+(k+.5f)*s}-c0;float du=q.x*u_.x+q.z*u_.z,dn=q.x*nn.x+q.z*nn.z;if(fabsf(dn)<.42f&&fabsf(du)<w&&q.y>-.1f&&q.y<ht+sqrtf(fmaxf(0,w*w-du*du)))v.dk[c]=1,p.win0++;}}}
+
+// ------------------------------------------------------------ rigid pieces (Box3D)
+static void hullOf(Piece&p){p.nh=0;} // back to the mould's own outline
+static void shapeFor(int i,b3BodyId b){Piece&p=P[i];b3Vec3 v[24];int n;if(p.nh>=6){n=p.nh;for(int a=0;a<n;a++)v[a]=B_(p.hull[a]);}else{n=2*p.n;for(int a=0;a<n;a++){float l=len(p.p[a]);v[a]=B_(p.c+((l-.07f)/l)*p.p[a]);}}b3HullData*hd=b3CreateHull(v,n,n);if(!hd)hd=b3CreateRock(.3f);b3ShapeDef d=b3DefaultShapeDef();d.density=SAND;d.baseMaterial.friction=.8f;d.baseMaterial.restitution=0;d.updateBodyMass=false;d.filter.categoryBits=2;d.userData=(void*)(intptr_t)(i+1);p.sh=b3CreateHullShape(b,&d,hd);b3DestroyHull(hd);}
+static int newCluster(std::vector<int>p,bool fixed,V3 pos,Q4 q,V3 v,V3 om,int bl){int c=-1;for(size_t i=0;i<K.size();i++)if(!K[i].alive){c=i;break;}if(c<0){c=K.size();K.push_back({});}Cluster&k=K[c];k.p=p;k.alive=true;k.fixed=fixed;k.awake=!fixed;k.pos=pos;k.q=q;k.v=v;k.om=om;k.bl=bl;k.age=k.hit=0;k.wetnow=false;
+  float m=0;V3 g={0,0,0};for(int i:k.p){float w_=P[i].m*P[i].left+.01f;m+=w_;g=g+w_*P[i].g;}g=(1/m)*g;k.m=m;k.com=g;memset(k.I,0,36);for(int i:k.p){V3 r=P[i].g-g;float a[3]={r.x,r.y,r.z},w_=P[i].m*P[i].left+.01f,rr=dot(r,r)+.3f*P[i].hu*P[i].hu;for(int x=0;x<3;x++)for(int y=0;y<3;y++)k.I[x*3+y]+=w_*((x==y?rr:0)-a[x]*a[y]);}
+  b3BodyDef d=b3DefaultBodyDef();d.type=fixed?b3_staticBody:b3_dynamicBody;d.position=B_(pos);d.rotation={{q.x,q.y,q.z},q.w};d.linearDamping=.02f;d.angularDamping=.3f;k.id=b3CreateBody(world,&d);for(int i:k.p){P[i].cl=c;P[i].rest=false;shapeFor(i,k.id);}
+  if(!fixed){b3MassData w_;w_.mass=m;w_.center=B_(g);w_.inertia.cx={k.I[0],k.I[3],k.I[6]};w_.inertia.cy={k.I[1],k.I[4],k.I[7]};w_.inertia.cz={k.I[2],k.I[5],k.I[8]};b3Body_SetMassData(k.id,w_);b3Body_SetLinearVelocity(k.id,B_(v));b3Body_SetAngularVelocity(k.id,B_(om));}k.wc=pos+rot(q,k.com);return c;}
+static void leave(int i){Piece&p=P[i];if(p.cl<0)return;Cluster&k=K[p.cl];b3DestroyShape(p.sh,false);k.p.erase(std::find(k.p.begin(),k.p.end(),i));p.cl=-1;if(k.p.empty()){b3DestroyBody(k.id);k.alive=false;}}
+static inline bool standing(const Piece&p){return p.cl>=0&&K[p.cl].alive&&K[p.cl].fixed;}
+static void makeLand(){if(landMade){b3DestroyBody(land);b3DestroyHeightField(hf);}static float hh[97*151];const int nx=97,nz=151;for(int k=0;k<nz;k++)for(int i=0;i<nx;i++)hh[k*nx+i]=bilin(bed,i*(WX/(nx-1)),k*(WZ/(nz-1)));static uint8_t mi[97*151];b3HeightFieldDef d;memset(&d,0,sizeof d);d.heights=hh;d.materialIndices=mi;d.scale={WX/(nx-1),1,WZ/(nz-1)};d.countX=nx;d.countZ=nz;d.globalMinimumHeight=-14;d.globalMaximumHeight=30;hf=b3CreateHeightField(&d);b3BodyDef bd=b3DefaultBodyDef();land=b3CreateBody(world,&bd);b3ShapeDef s=b3DefaultShapeDef();s.baseMaterial.friction=.8f;s.filter.categoryBits=4;b3CreateHeightFieldShape(land,&s,hf);landMade=true;landAge=0;}
+
+// ------------------------------------------------------------ castle and water grid: which cells a building blocks, and up to what height
+static void freeCells(Building&b){for(int c:b.cells){own[c]=-1;top_[c]=-99;cas[c]=0;b_[c]=bed[c];}for(int c:b.cells){int i=c%NX,k=c/NX;for(int a=-1;a<2;a++)for(int e=-1;e<2;e++){int I=i+a,L=k+e;if(I>=0&&L>=0&&I<NX&&L<NZ)foot[C(I,L)]=false;}}b.cells.clear();}
+static void takeCells(int bi){Building&b=H[bi];freeCells(b);if(b.gone||b.on>=0)return;float R=b.r*1.45f+(b.type==3?b.len*.5f+b.th:b.type==4?2*b.r+1:0)+.5f;const Vox&v=b.v;
+  for(int k=std::max(1,(int)((b.z-R)*IDX));k<=std::min(NZ-2,(int)((b.z+R)*IDX));k++)for(int i=std::max(1,(int)((b.x-R)*IDX));i<=std::min(NX-2,(int)((b.x+R)*IDX));i++){float x=(i+.5f)*DX-b.x,z=(k+.5f)*DX-b.z,t=-99;int c=C(i,k);if(own[c]>=0)continue;
+      if(!b.dam){if(inside(b,x,.3f,z)<-.12f)continue;t=b.H;float y=.5f;while(y<b.H&&inside(b,x,y,z)>-.12f)y+=.4f;t=fminf(y,b.H);}
+      else{int I=(int)((x-v.ox)/v.s),L=(int)((z-v.oz)/v.s);if(I<0||L<0||I>=v.nx||L>=v.nz)continue;int j=0,gap=0,hi=-1;for(;j<v.ny;j++){int q=v.at(I,j,L);bool so=v.d[q]>90&&standing(P[v.first+v.pid[q]]);if(so){hi=j;gap=0;}else if(++gap>(hi<0?2:1))break;}if(hi<1)continue;t=(hi+1)*v.s+v.oy;if(t<.25f)continue;}
+      own[c]=bi;cas[c]=1;top_[c]=b.y+t;b_[c]=fmaxf(bed[c],top_[c]);h[c]=0;b.cells.push_back(c);}
+  for(int c:b.cells){int i=c%NX,k=c/NX;for(int a=-1;a<2;a++)for(int e=-1;e<2;e++){int I=i+a,L=k+e;if(I>0&&L>0&&I<NX-1&&L<NZ-1&&own[C(I,L)]<0)foot[C(I,L)]=true;}}}
+
+// ------------------------------------------------------------ loose clumps and grains: each has a place, a speed, a size and the sand it carries
+struct Grain{V3 p,v;float r,vol,wet,age,rest,sink;Q4 q;V3 w;uint8_t col,big;};static const int MG=3600;static Grain gr[MG];static int ng=0,most=MG;   // most: how many at once; the page lowers it on a slow phone
+static void spill(float x,float z,float r,float v,int col=0){handRow=std::max(handRow,(int)(z*IDX)+60);int R=(int)(r*IDX)+1,a=(int)(x*IDX),b=(int)(z*IDX);float sum=0;for(int pass=0;pass<2;pass++){for(int k=std::max(1,b-R);k<=std::min(NZ-2,b+R);k++)for(int i=std::max(1,a-R);i<=std::min(NX-2,a+R);i++){int c=C(i,k);if(own[c]>=0)continue;float d=hypotf((i+.5f)*DX-x,(k+.5f)*DX-z)/r;if(d>=1)continue;float g=1-d*d;if(!pass)sum+=g;else{float t=v*g/sum*IDX*IDX;bed[c]+=t;wt[c]=std::max(wt[c],.6f);if(col||tint[c*4+3])tintAt(c,col,t);setBed(c);}}if(!pass&&sum<=0){seaLost+=v;return;}}}
+static void cloud(V3 p,float v){int c=C((int)cl(p.x*IDX,1,NX-2),(int)cl(p.z*IDX,1,NZ-2));if(own[c]<0&&h[c]>.05f)cs[c]+=v*IDX*IDX;else spill(p.x,p.z,.6f,v);}
+static Q4 spinQ(){Q4 q={rnd()-.5f,rnd()-.5f,rnd()-.5f,rnd()-.5f};float l=sqrtf(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w)+1e-6f;return{q.x/l,q.y/l,q.z/l,q.w/l};}
+static void grain(V3 p,V3 v,float vol,float wet,int col){if(vol<=0)return;if(ng>=most){spill(p.x,p.z,.7f,vol,col);return;}Grain&g=gr[ng++];g.p=p;g.v=v;g.vol=vol;g.r=cbrtf(vol*.2387f);g.wet=wet;g.age=g.rest=g.sink=0;g.q=spinQ();g.w={(rnd()-.5f)*6,(rnd()-.5f)*6,(rnd()-.5f)*6};g.col=col;g.big=g.r>.1f;}
+static void burst(Grain g,int n){V3 o=g.p;float left=g.vol;for(int i=0;i<n;i++){float f=i<n-1?left*(.6f+.8f*rnd())/(n-i):left;f=std::min(f,left);left-=f;V3 d={rnd()-.5f,rnd()*.6f,rnd()-.5f};grain(o+(g.r*.8f)*d,.55f*g.v+(2+len(g.v)*.35f)*d,f,g.wet,g.col);}}
+static void grains(float dt){static int head[4096],nxt[MG];const float ic=1/.9f;
+  for(int sub=0;sub<2;sub++){float t=dt*.5f;if(!sub)memset(head,-1,sizeof head);auto key=[&](float x,float z){return(((int)(x*ic)*73)^((int)(z*ic)*911))&4095;};if(!sub)for(int i=0;i<ng;i++)if(gr[i].big){int k=key(gr[i].p.x,gr[i].p.z);nxt[i]=head[k];head[k]=i;}
+    if(!sub)for(int i=0;i<ng;i++){Grain&g=gr[i];if(!g.big||g.sink>0||g.rest>.25f)continue;int cx=(int)(g.p.x*ic),cz=(int)(g.p.z*ic);for(int a=-1;a<2;a++)for(int b=-1;b<2;b++)for(int j=head[(((cx+a)*73)^((cz+b)*911))&4095];j>=0;j=nxt[j])if(j>i){Grain&o=gr[j];V3 d=o.p-g.p;float R=(g.r+o.r)*.88f,l2=dot(d,d);if(l2>=R*R||l2<1e-8f)continue;float l=sqrtf(l2);V3 nn=(1/l)*d;float mi=g.vol/(g.vol+o.vol),pen=.45f*(R-l);g.p=g.p-(pen*(1-mi))*nn;o.p=o.p+(pen*mi)*nn;float vn=dot(o.v-g.v,nn);if(vn<0){g.v=g.v+(vn*(1-mi))*nn;o.v=o.v-(vn*mi)*nn;}V3 vt=(o.v-g.v)-dot(o.v-g.v,nn)*nn;g.v=g.v+(.12f*(1-mi))*vt;o.v=o.v-(.12f*mi)*vt;}}
+    for(int i=0;i<ng;i++){Grain&g=gr[i];g.age+=t;if(g.p.x<.5f||g.p.z<.5f||g.p.x>WX-.5f||g.p.z>WZ-.5f){seaLost+=g.vol;g=gr[--ng];i--;continue;}int c=C((int)(g.p.x*IDX),(int)(g.p.z*IDX));float gy=bilin(bed,g.p.x,g.p.z),H_=own[c]<0?h[c]:0;bool in=H_>.04f&&g.p.y-g.r*.4f<gy+H_;
+      g.v.y-=G*t*(in?.40f:1);if(in){float k=std::min(1.f,t*(in?1.1f/(g.r+.05f)+1.5f:0));V3 W={.5f*(u[c]+u[c+1]),0,.5f*(w[c]+w[c+NX])};float f=std::min(1.f,(gy+H_-g.p.y+g.r)/(2*g.r));k*=f;g.v=g.v+k*(W-g.v);g.wet=std::min(1.f,g.wet+t*3);float sp=fabsf(W.x-g.v.x)+fabsf(W.z-g.v.z);
+        float lose=std::min(g.vol,g.vol*t*(.35f+.10f*sp)*(g.r<.12f?2.2f:1));g.vol-=lose;cloud(g.p,lose);g.r=cbrtf(g.vol*.2387f);if(g.vol<.0004f){cloud(g.p,g.vol);g=gr[--ng];i--;continue;}}
+      V3 op=g.p;g.p=g.p+t*g.v;Q4 q=g.q;V3 o=(.5f*t)*g.w;g.q={q.x+o.x*q.w+o.y*q.z-o.z*q.y,q.y-o.x*q.z+o.y*q.w+o.z*q.x,q.z+o.x*q.y-o.y*q.x+o.z*q.w,q.w-o.x*q.x-o.y*q.y-o.z*q.z};float ql=1/sqrtf(g.q.x*g.q.x+g.q.y*g.q.y+g.q.z*g.q.z+g.q.w*g.q.w);g.q={g.q.x*ql,g.q.y*ql,g.q.z*ql,g.q.w*ql};
+      int n=C((int)cl(g.p.x*IDX,1,NX-2),(int)cl(g.p.z*IDX,1,NZ-2));if(own[n]>=0&&g.p.y<top_[n]-.1f){if(own[c]<0){g.p.x=op.x;g.p.z=op.z;g.v.x*=-.2f;g.v.z*=-.2f;}else{const Building&b=H[own[n]];V3 d={g.p.x-b.x,0,g.p.z-b.z};float l=len(d)+.01f;g.v.x+=d.x/l*30*t;g.v.z+=d.z/l*30*t;}}   // stopped by a wall, or squeezed out of one
+      gy=bilin(bed,g.p.x,g.p.z);float lift_=g.r*.55f;if(g.p.y<gy+lift_){V3 N=nrm({bilin(bed,g.p.x-.3f,g.p.z)-bilin(bed,g.p.x+.3f,g.p.z),.6f,bilin(bed,g.p.x,g.p.z-.3f)-bilin(bed,g.p.x,g.p.z+.3f)});float vn=dot(g.v,N);g.p.y=gy+lift_;if(vn<0){if(vn<-8-18*(1-g.wet)*rnd()&&g.r>.13f&&ng<MG-8){event(g.p,2,-vn*g.r*.12f);Grain x=g;gr[i]=gr[--ng];i--;burst(x,3+(int)(rnd()*4));continue;}g.v=g.v-(1.08f*vn)*N;}V3 vt=g.v-dot(g.v,N)*N;float s=len(vt),f=.62f*G*N.y*t*(in?.5f:1);g.v=s>f?g.v-(f/s)*vt:g.v-vt;g.w=(1/std::max(g.r,.08f))*crs(N,g.v);if(s<2.2f)g.rest+=t;else g.rest*=.9f;}
+      // come to rest: melt into the beach
+      if(g.rest>(g.big?.5f+g.r*1.6f:.12f)||g.age>9){g.sink+=t*(g.wet>.6f?2.4f:1.5f);if(g.sink>=1){spill(g.p.x,g.p.z,std::max(g.r*1.5f,.45f),g.vol,g.col);g=gr[--ng];i--;}}}}}
+
+// ------------------------------------------------------------ washing away
+static inline V3 vpos(const Vox&v,int i,int j,int k){return{v.ox+(i+.5f)*v.s,v.oy+(j+.5f)*v.s,v.oz+(k+.5f)*v.s};}
+static void shatter(int i,V3 kick){ // a loose piece falls apart into clumps; no sand is lost
+  Piece&p=P[i];if(p.cl<0)return;Building&b=H[p.bl];Cluster k=K[p.cl];if(!b.dam)makeVox(b);Vox&v=b.v;static std::vector<int>mine;mine.clear();float tot=0;const int id=i-v.first;for(size_t c=0;c<v.d.size();c++)if(v.d[c]&&v.pid[c]==id){mine.push_back(c);tot+=v.d[c]*v.du;}
+  if(!mine.empty()){int n=(int)cl(tot/.045f,3,60);n=std::max(2,n*most/MG);if(ng+n>MG)n=std::max(1,MG-ng);V3 sd[64];double sv[64]={0},sw[64]={0};V3 sg[64];for(int q=0;q<n;q++){int c=mine[(int)(rnd()*.999f*mine.size())];sd[q]=vpos(v,c%v.nx,c/(v.nx*v.nz),(c/v.nx)%v.nz);sg[q]={0,0,0};}
+    for(int c:mine){V3 x=vpos(v,c%v.nx,c/(v.nx*v.nz),(c/v.nx)%v.nz);int o=0;float bd=1e9;for(int q=0;q<n;q++){V3 d=x-sd[q];float l=dot(d,d);if(l<bd)bd=l,o=q;}float m=v.d[c]*v.du;sv[o]+=m;sg[o]=sg[o]+m*x;sw[o]+=m*v.wet[c]/255.f;v.d[c]=0;}
+    for(int q=0;q<n;q++)if(sv[q]>0){V3 x=k.pos+rot(k.q,(float)(1/sv[q])*sg[q]);V3 vv=k.v+crs(k.om,x-k.wc);grain(x,vv+V3{(rnd()-.5f)*3,rnd()*1.5f,(rnd()-.5f)*3}+kick,sv[q],sw[q]/sv[q],b.col);}
+    event(k.pos+rot(k.q,p.c),2,sqrtf(tot)*.5f);}
+  v.dirty=true;p.left=0;leave(i);}
+// break pieces out of the standing building. They fall together as long as they touch.
+static void release(int bi,const std::vector<int>&set,V3 v0,V3 om){Building&b=H[bi];if(set.empty())return;if(!b.dam)makeVox(b);Vox&v=b.v;int np=b.p1-b.p0;std::vector<int>root(np);for(int i=0;i<np;i++)root[i]=i;auto find=[&](int a){while(root[a]!=a)a=root[a]=root[root[a]];return a;};std::vector<char>in(np,0);for(int i:set)in[i-b.p0]=1;
+  // what is left of each piece decides its weight and its new outline
+  static const int ND=14;static const float D[14][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},{1,1,1},{1,1,-1},{1,-1,1},{1,-1,-1},{-1,1,1},{-1,1,-1},{-1,-1,1},{-1,-1,-1}};std::vector<V3>g(np,V3{0,0,0}),hp(np*ND);std::vector<float>m(np,0),be(np*ND,-1e9);
+  for(int j=0;j<v.ny;j++)for(int k=0;k<v.nz;k++)for(int i=0;i<v.nx;i++){int c=v.at(i,j,k),a=v.pid[c];if(!v.d[c]||a==255||!in[a])continue;V3 x=vpos(v,i,j,k);m[a]+=v.d[c];g[a]=g[a]+(float)v.d[c]*x;if(v.d[c]>90)for(int q=0;q<ND;q++){float e=D[q][0]*x.x+D[q][1]*x.y+D[q][2]*x.z;if(e>be[a*ND+q])be[a*ND+q]=e,hp[a*ND+q]=x;}
+      for(int o:{1,v.nx,v.nx*v.nz}){int e=c+o;if(e<(int)v.d.size()&&v.d[e]>90&&v.d[c]>90&&v.pid[e]!=255&&in[v.pid[e]])root[find(a)]=find(v.pid[e]);}}
+  for(int a=0;a<np;a++)if(in[a]){Piece&p=P[b.p0+a];p.left=m[a]*v.du/p.vol;leave(b.p0+a);if(p.left<.04f)continue;p.g=(1/m[a])*g[a];p.nh=0;for(int q=0;q<ND;q++){V3 x=hp[a*ND+q];bool dup=false;for(int o=0;o<p.nh;o++)if(len(p.hull[o]-x)<.12f)dup=true;if(!dup)p.hull[p.nh++]=x;}if(p.nh<6)p.nh=0;}
+  std::vector<char>done(np,0);for(int a=0;a<np;a++)if(in[a]&&!done[a]){std::vector<int>grp;for(int e=a;e<np;e++)if(in[e]&&!done[e]&&find(e)==find(a)){done[e]=1;if(P[b.p0+e].left>=.04f)grp.push_back(b.p0+e);else for(size_t c=0;c<v.d.size();c++)if(v.d[c]&&v.pid[c]==e){spill(b.x+v.ox+(c%v.nx)*v.s,b.z+v.oz+((c/v.nx)%v.nz)*v.s,.6f,v.d[c]*v.du,b.col);v.d[c]=0;}}
+      if(!grp.empty()){V3 q={0,0,0};float w_=0;for(int e:grp){q=q+P[e].m*P[e].left*P[e].g;w_+=P[e].m*P[e].left;}q=(1/w_)*q;newCluster(grp,false,{b.x,b.y,b.z},{0,0,0,1},v0+crs(om,q-V3{q.x,0,q.z}),om,bi);}}
+  v.dirty=v.moved=true;event({b.x,b.y+b.H*.5f,b.z},1,2);}
+// is there something under this spot of the bottom layer: the beach, or the building it stands on?
+static bool rests(const Building&b,V3 q){if(b.on<0)return bilin(bed,b.x+q.x,b.z+q.z)>b.y-.34f+(b.type==3?b.slope*(q.x*cosf(b.rot)+q.z*sinf(b.rot)):0);const Building&un=H[b.on];if(un.gone||un.left<=0)return false;if(!un.dam)return true;const Vox&o=un.v;int I=(int)((b.x+q.x-un.x-o.ox)/o.s),L=(int)((b.z+q.z-un.z-o.oz)/o.s),J=(int)((b.y-un.y-.14f-o.oy)/o.s);if(I<0||L<0||I>=o.nx||L>=o.nz||J>=o.ny)return false;int c=o.at(I,J,L);return o.d[c]>60&&o.pid[c]!=255&&standing(P[o.first+o.pid[c]]);}
+static float WEAR=.038f,HANG=3.4f,CRUSH=1;   // how fast water cuts, how far sand can hang out (cells), how strong it is
+static void work(int bi,float dt){ // one turn of washing, soaking, hanging and leaning for one building
+  Building&b=H[bi];Vox&v=b.v;const int nx=v.nx,nz=v.nz,ny=v.ny,N=nx*nz;const float s=v.s;static std::vector<int>wc_;static std::vector<float>lv,vx,vz,gd;gd.assign(nx*nz,-99);wc_.assign(nx*nz,-1);lv.assign(N,-99);vx.assign(N,0);vz.assign(N,0);bool any=false;float topw=-99;
+  // the water beside every column, reaching a little way under the castle's own cells
+  for(int k=0;k<nz;k++)for(int i=0;i<nx;i++){float x=b.x+v.ox+(i+.5f)*s,z=b.z+v.oz+(k+.5f)*s;int c=C((int)cl(x*IDX,1,NX-2),(int)cl(z*IDX,1,NZ-2)),best=-1;float bh=.03f;for(int o:{0,1,-1,NX,-NX,2,-2,2*NX,-2*NX}){int e=c+o;if(e<0||e>=NC||own[e]>=0)continue;if(h[e]>bh)bh=h[e],best=e;if(!o&&best==e)break;}
+      if(best>=0){int q=k*nx+i;wc_[q]=best;gd[q]=bed[best]-b.y;float U=.5f*(u[best]+u[best+1]),W=.5f*(w[best]+w[best+NX]);lv[q]=bed[best]+h[best]-b.y+.10f*std::min(12.f,sqrtf(U*U+W*W))*.5f;vx[q]=U;vz[q]=W;any=true;topw=std::max(topw,lv[q]);}}
+  if(b.on>=0)any=false;v.hot=any?1.2f:v.hot-dt;static const int dx[4]={1,-1,0,0},dz[4]={0,0,1,-1};bool lost=false;float out=0;int rc[8],nr=0,seen=0;
+  if(any){int J=std::min(ny-1,(int)((topw-v.oy)/s)+1);for(int j=0;j<=J;j++){float y=v.oy+(j+.5f)*s;for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(!v.d[c]||v.pid[c]==255||!standing(P[v.first+v.pid[c]]))continue;float cut=0,wetter=0;
+          for(int q=0;q<4;q++){int e=c+dx[q]+dz[q]*nx,o=(k+dz[q])*nx+i+dx[q];if(v.d[e]>70||lv[o]<y||y<gd[o]-.5f*s)continue;float s2=vx[o]*vx[o]+vz[o]*vz[o],in=-(vx[o]*dx[q]+vz[o]*dz[q]);float sub=std::min(1.f,(lv[o]-y)/s);if(in>0)s2+=in*in*.8f;cut+=std::max(0.f,s2-16)*sub;wetter=std::max(wetter,s2>16?1.f:.6f);}
+          if(wetter>0){float W=v.wet[c]/255.f;W+=(wetter-W)*std::min(1.f,(W<wetter?5.f:0)*dt);v.wet[c]=(uint8_t)(W*255);float dd=std::min(cut,700.f)*WEAR*(.25f+1.1f*W*W)*(.7f+.9f*hash3(i/2+bi,j/2,k/2))*dt/s*127;if(dd>0){float a=std::min((float)v.d[c],dd+rnd()-.5f);if(a>=1){v.d[c]-=(uint8_t)a;float t=(uint8_t)a*v.du;out+=t;lost=true;V3 q=vpos(v,i,j,k);int o=k*nx+i;if(wc_[o]>=0){seen++;if(nr<8)rc[nr++]=wc_[o];else if(rnd()*seen<8)rc[(int)(rnd()*7.99f)]=wc_[o];}
+              if(rnd()<t*30){float g=std::min(out,.0012f+.006f*rnd()*rnd());out-=g;grain(V3{b.x,b.y,b.z}+q,{vx[o]*.4f+(rnd()-.5f)*4,1+rnd()*3,vz[o]*.4f+(rnd()-.5f)*4},g,W,b.col);}}}}}}}
+  if(out>0){if(nr)for(int q=0;q<nr;q++)cs[rc[q]]+=out/nr*IDX*IDX;else spill(b.x,b.z,std::max(b.r,b.th)*1.7f+(b.type==3?b.len*.5f:0),out,b.col);}   // the finest sand clouds the water
+  // damp creeps up and inwards
+  if(v.hot>0&&(v.turn&1)){for(int j=0;j<ny;j++)for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(!v.d[c])continue;int m=std::max(std::max(v.wet[c-1],v.wet[c+1]),std::max(v.wet[c-nx],v.wet[c+nx]));if(j)m=std::max(m,(int)v.wet[c-N]);int e=m-6-v.wet[c];if(e>0)v.wet[c]+=std::max(1,(int)(e*std::min(.5f,2.2f*dt)));}}
+  v.turn++;if(!lost&&!v.moved&&(v.turn%6))return;v.moved=false;v.dirty|=lost;
+  // what still holds: straight down to the ground, or hanging on to a neighbour that does, but not too far out
+  {int all=0,held=0;for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,0,k);if(v.d[c]<=60||!standing(P[v.first+v.pid[c]]))continue;all++;V3 q=vpos(v,i,0,k);if(rests(b,q))held++;}if(all&&held*5<all){std::vector<int>set;for(int i=b.p0;i<b.p1;i++)if(standing(P[i]))set.push_back(i);release(bi,set,{0,0,0},{(rnd()-.5f)*.5f,0,(rnd()-.5f)*.5f});b.left=0;takeCells(bi);return;}}   // the ground is gone
+  static std::vector<int>drop;drop.clear();const int far=60;
+  for(int j=0;j<ny;j++){for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(v.d[c]<=60||v.pid[c]==255||!standing(P[v.first+v.pid[c]])){v.sup[c]=127;continue;}int a=far;if(j)a=v.sup[c-N]<far?v.sup[c-N]:far;else a=rests(b,vpos(v,i,0,k))?0:far;v.sup[c]=a;}
+    for(int e=0;e<2;e++)if(b.join[e]>=0&&b.join[e]<(int)H.size()&&H[b.join[e]].left>.45f&&!H[b.join[e]].gone){const float cs_=cosf(b.rot),sn=sinf(b.rot);for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(v.sup[c]==127||v.sup[c]<2)continue;float a=(v.ox+(i+.5f)*s)*cs_+(v.oz+(k+.5f)*s)*sn;if((e?a:-a)>b.len*.5f-.45f)v.sup[c]=1;}}   // stuck to its neighbour
+    for(int it=0;it<4;it++){bool f=it&1;for(int K_=1;K_<nz-1;K_++)for(int I=1;I<nx-1;I++){int k=f?nz-1-K_:K_,i=f?nx-1-I:I,c=v.at(i,j,k);if(v.sup[c]==127)continue;int m=std::min(std::min(v.sup[c-1],v.sup[c+1]),std::min(v.sup[c-nx],v.sup[c+nx]));if(m+1<v.sup[c])v.sup[c]=m+1;}}
+    for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(v.sup[c]==127)continue;float W=v.wet[c]/255.f,L=(b.type==4?HANG*1.9f:HANG)*(.22f/s)*(1.25f-.95f*W*W);if(v.sup[c]>L){drop.push_back(c);v.sup[c]=127;}}}
+  if(!drop.empty()){ // let go as clumps
+    float tot=0;for(int c:drop)tot+=v.d[c]*v.du;std::vector<char>is(v.d.size(),0);for(int c:drop)is[c]=1;std::vector<int>st;const float want=.012f*(float)MG/most+.10f*std::min(1.f,tot/3);for(int c0:drop)if(is[c0]){float vol=0,lim=want*(.3f+1.6f*rnd()*rnd());V3 g={0,0,0};float W=0;st.assign(1,c0);is[c0]=0;size_t hd=0;while(hd<st.size()&&vol<lim){int c=st[hd++];float m=v.d[c]*v.du;vol+=m;W+=m*v.wet[c]/255.f;g=g+m*vpos(v,c%nx,c/N,(c/nx)%nz);v.d[c]=0;for(int o:{1,-1,nx,-nx,N,-N}){int e=c+o;if(e>=0&&e<(int)is.size()&&is[e]){is[e]=0;st.push_back(e);}}}for(;hd<st.size();hd++)is[st[hd]]=1;if(vol>0){V3 q=(1/vol)*g;float l=hypotf(q.x,q.z)+.01f;grain(V3{b.x,b.y,b.z}+q,{q.x/l*(.5f+rnd()),-rnd()*1.5f,q.z/l*(.5f+rnd())},vol,W/vol,b.col);}}
+    // a clump that was cut short leaves its neighbours for the next one
+    for(int c:drop)if(v.d[c]&&is[c]){grain(V3{b.x,b.y,b.z}+vpos(v,c%nx,c/N,(c/nx)%nz),{0,0,0},v.d[c]*v.du,v.wet[c]/255.f,b.col);v.d[c]=0;}
+    v.dirty=v.moved=true;event({b.x,b.y+.5f*b.H,b.z},tot>.5f?1:3,std::min(3.f,tot));}
+  // is each level strong enough for what stands on it, and is that weight over it?
+  static std::vector<float>A,X_,Z_,Q,M;A.assign(ny,0);X_=Z_=Q=M=A;for(int j=0;j<ny;j++)for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=v.at(i,j,k);if(v.sup[c]==127||!v.d[c])continue;float W=v.wet[c]/255.f,f=v.d[c]/255.f,st=f*(1-.90f*W*W*W);V3 q=vpos(v,i,j,k);A[j]+=st;X_[j]+=st*q.x;Z_[j]+=st*q.z;Q[j]+=st*(q.x*q.x+q.z*q.z);M[j]+=f;}
+  float m=0,mx=0,mz=0,px=0,pz=0;for(int e:b.kids)if(!H[e].gone){float w_=H[e].vol*H[e].left/(s*s*s);m+=w_;mx+=w_*(H[e].x-b.x);mz+=w_*(H[e].z-b.z);}for(int q=0;q<N;q+=7)if(lv[q]>-90){px+=vx[q];pz+=vz[q];}
+  int bad=-1;V3 lean={0,0,0};for(int j=ny-1;j>=0;j--){if(M[j]<=0)continue;if(m>4&&A[j]>0){float cx=X_[j]/A[j],cz=Z_[j]/A[j],hw=sqrtf(std::max(.02f,Q[j]/A[j]-cx*cx-cz*cz)),ex=mx/m-cx,ez=mz/m-cz,e=hypotf(ex,ez),load=m*s*SAND*G/A[j]*(1+1.3f*e/hw);if(load>CRUSH*5200*(b.join[0]>=0||b.join[1]>=0?1.5f:1)||e>hw*(b.join[0]>=0&&b.join[1]>=0?2.2f:1.25f)){bad=j;lean={ex,0,ez};break;}}
+    float c1=0,c2=0;if(A[j]>0){c1=X_[j]/A[j];c2=Z_[j]/A[j];}m+=M[j];mx+=M[j]*c1;mz+=M[j]*c2;}
+  if(bad>=0&&b.type!=4){float y=v.oy+(bad+.5f)*s;std::vector<int>set;for(int i=b.p0;i<b.p1;i++)if(standing(P[i])&&P[i].c.y>y)set.push_back(i);if(set.empty())for(int i=b.p0;i<b.p1;i++)if(standing(P[i]))set.push_back(i);
+    // the crushed level itself turns to rubble
+    for(int j=0;j<=bad;j++)for(int k=0;k<nz;k++)for(int i=0;i<nx;i++){int c=v.at(i,j,k);if(!v.d[c]||v.pid[c]==255)continue;bool mv=false;for(int q:set)if(q-b.p0==v.pid[c]){mv=true;break;}if(mv){static float acc=0;static V3 ag={0,0,0};float t=v.d[c]*v.du;acc+=t;ag=ag+t*vpos(v,i,j,k);v.d[c]=0;if(acc>.05f+.1f*rnd()){grain(V3{b.x,b.y,b.z}+(1/acc)*ag,{(rnd()-.5f)*4,rnd()*2,(rnd()-.5f)*4},acc,.8f,b.col);acc=0;ag={0,0,0};}}}
+    float l=hypotf(lean.x,lean.z)+.05f,pl=hypotf(px,pz)+.01f;V3 dir={lean.x/l+.25f*px/pl,0,lean.z/l+.25f*pz/pl};release(bi,set,{0,0,0},.55f*V3{dir.z,0,-dir.x});}
+  // a window stays sharp until the sand it is pressed into starts to go
+  if(v.dirty){static std::vector<int>wn;wn.assign(b.p1-b.p0,0);for(size_t c=0;c<v.d.size();c++)if(v.dk[c]&&v.d[c]>40)wn[v.pid[c]]++;for(int i=b.p0;i<b.p1;i++)if(P[i].win0&&P[i].win&&(wn[i-b.p0]<P[i].win0*.86f||!standing(P[i])))P[i].win=false;}
+  float t=0;for(size_t c=0;c<v.d.size();c++)if(v.d[c]&&v.pid[c]!=255&&standing(P[v.first+v.pid[c]]))t+=v.d[c];b.left=t*v.du/b.vol;if(b.left<.015f&&b.left>0){for(size_t c=0;c<v.d.size();c++)if(v.d[c]&&v.pid[c]!=255&&standing(P[v.first+v.pid[c]])){spill(b.x+v.ox+(c%nx)*s,b.z+v.oz+((c/nx)%nz)*s,.7f,v.d[c]*v.du,b.col);v.d[c]=0;}for(int i=b.p0;i<b.p1;i++)if(standing(P[i])){P[i].left=0;leave(i);}b.left=0;v.dirty=true;}
+  takeCells(bi);}
+static std::vector<b3ContactData>cd;
+static void loose(float dt){ // falling pieces: feel the ground, then come apart
+  for(size_t ki=0;ki<K.size();ki++){if(!K[ki].alive||K[ki].fixed)continue;Cluster&k=K[ki];k.age+=dt;int n=b3Body_GetContactCapacity(k.id);float hit=0;if(n){if((int)cd.size()<n)cd.resize(n+16);n=b3Body_GetContactData(k.id,cd.data(),n);for(int i=0;i<n;i++){int a=(int)(intptr_t)b3Shape_GetUserData(cd[i].shapeIdA)-1,b=(int)(intptr_t)b3Shape_GetUserData(cd[i].shapeIdB)-1;for(int m=0;m<cd[i].manifoldCount;m++){const b3Manifold&M=cd[i].manifolds[m];for(int q=0;q<M.pointCount;q++)if(M.points[q].totalNormalImpulse>0){hit=std::max(hit,-M.points[q].normalVelocity);if(a>=0&&a<(int)P.size()&&P[a].cl==(int)ki)P[a].rest=true;if(b>=0&&b<(int)P.size()&&P[b].cl==(int)ki)P[b].rest=true;}}}}
+    V3 c=k.wc;int g=C((int)cl(c.x*IDX,1,NX-2),(int)cl(c.z*IDX,1,NZ-2));bool wetnow=h[g]>.2f&&bed[g]+h[g]>c.y-1;std::vector<int>go;float tilt=rot(k.q,{0,1,0}).y;for(int i:k.p)if(P[i].rest)go.push_back(i);if(!go.empty())k.hit+=dt;for(int i:k.p)P[i].rest=false;
+    if(go.empty()){if(k.age>5)go=k.p;else continue;}
+    if(hit>7||k.hit>(tilt<.8f?.18f:.55f)||(wetnow&&k.hit>.25f)||k.age>4){std::vector<int>stay;for(int i:k.p)if(std::find(go.begin(),go.end(),i)==go.end())stay.push_back(i);V3 pos=k.pos,v=k.v,om=k.om;Q4 q=k.q;int bl=k.bl;V3 wc=k.wc;for(int i:go)shatter(i,{0,0,0});
+      if(!stay.empty()){for(int i:stay)leave(i);newCluster(stay,false,pos,q,v,om,bl);}(void)wc;}}}
+static void castleStep(float dt,int tick){int made=0,busy=0,n=H.size();static int turn[260],every=4;for(int i=0;i<n;i++){Building&b=H[i];if(b.gone||b.left<=0)continue;bool near=false;if(b.on<0)for(size_t q=0;q<b.cells.size()&&!near;q++){int c=b.cells[q];for(int o:{1,-1,NX,-NX})if(own[c+o]<0&&(h[c+o]>.04f&&bed[c+o]+h[c+o]>b.y-.2f)){near=true;break;}}
+    if(!b.dam){bool under=b.on>=0&&H[b.on].dam&&H[b.on].v.hot>0,dug=false;if(b.on<0&&stir>0&&(tick+i)%10==0){int bad_=0;for(int c:b.cells)if(bed[c]<b.y-.30f)bad_++;dug=bad_*12>(int)b.cells.size();}if((near||under||dug)&&made<1){makeVox(b);b.v.moved=true;b.v.hot=1;made++;turn[i]=0;}continue;}
+    if(near)b.v.hot=std::max(b.v.hot,.4f);bool act=b.v.hot>0||b.v.moved||stir>0||(b.on>=0&&H[b.on].v.hot>0);turn[i]++;if(act){busy++;if((tick+i)%every==0)work(i,dt*every);}}
+  every=busy<=32?4:std::min(10,(busy+7)/8);}   // a big castle takes its turns a little less often, so the step stays quick
+
+---- sim.cpp
+// Sandcastle engine: puts the beach (beach.h) and the castle (castle.h) together and hands the page what it needs to draw.
+#include <math.h>
+#include "box3d/box3d.h"
+#include "vec.h"
+#include "beach.h"
+
+#include "castle.h"
+#define X extern "C" __attribute__((visibility("default")))
+static bool live=false;static int tick=0;
+
+// ------------------------------------------------------------ toys that float: 0 duck, 1 ball, 2 boat
+struct Prop{int kind;float r[3],m,vol,yaw;b3BodyId id;bool alive,fixed;V3 pos;Q4 q;};static std::vector<Prop>R_;
+static Q4 yawQ(float a){return{0,sinf(a/2),0,cosf(a/2)};}
+static void floatBody(b3BodyId id,V3 pos,Q4 q,V3 v,V3 om,V3 wc,const V3*pt,int n,float vol,float hy,float area,float m,float dt){ // buoyancy and drag at sample points
+  bool any=false;V3 F={0,0,0},T=F;float cap=m/(n*dt);for(int i=0;i<n;i++){V3 a=pos+rot(q,pt[i]);if(a.x<.5f||a.z<.5f||a.x>=WX-.5f||a.z>=WZ-.5f)continue;int c=C((int)(a.x*IDX),(int)(a.z*IDX));if(h[c]<.04f)continue;float Z=bed[c]+h[c],s=cl((Z-(a.y-hy))/(2*hy),0,1);if(s<=0)continue;any=true;V3 r=a-wc,vp=v+crs(om,r);float U=.5f*(u[c]+u[c+1]),W=.5f*(w[c]+w[c+NX]);V3 d={U-vp.x,-vp.y*.8f,W-vp.z};float sp=len(d);float k=fminf(.6f*RHO*area/n*s*sp+m/n*s*.6f,.35f*cap);V3 f=k*d;f.y+=RHO*G*vol/n*s;F=F+f;T=T+crs(r,f);if(sp>5)foam[c]=fminf(1,foam[c]+dt*.8f);}
+  if(any){b3Body_ApplyForceToCenter(id,B_(F),true);b3Body_ApplyTorque(id,B_(T),true);}}
+static void propMass(Prop&r){b3MassData d;d.mass=r.m;d.center={0,r.kind==1?0:-.45f*r.r[1],0};float a=r.m/3,x=r.r[0],y=r.r[1],z=r.r[2];d.inertia.cx={a*(y*y+z*z),0,0};d.inertia.cy={0,a*(x*x+z*z),0};d.inertia.cz={0,0,a*(x*x+y*y)};b3Body_SetMassData(r.id,d);}
+static void buoy(float dt){for(auto&k:K)if(k.alive&&!k.fixed&&k.awake)for(int i:k.p){Piece&p=P[i];V3 pt[1]={p.g};float vol=p.vol*p.left;floatBody(k.id,k.pos,k.q,k.v,k.om,k.wc,pt,1,vol*.95f,p.hu*.6f,vol/p.hu,k.m/k.p.size(),dt);}
+  for(auto&r:R_)if(r.alive){if(r.fixed){int c=C((int)(r.pos.x*IDX),(int)(r.pos.z*IDX));if(h[c]<.22f){{int e=own[c];if(e>=0&&H[e].on<0){V3 d={r.pos.x-H[e].x,0,r.pos.z-H[e].z};float l=len(d)+.01f;r.pos.x+=d.x/l*.25f;r.pos.z+=d.z/l*.25f;}r.pos.y=bilin(bed,r.pos.x,r.pos.z)+r.r[1];}continue;}r.fixed=false;b3Body_SetTransform(r.id,B_(r.pos),{{r.q.x,r.q.y,r.q.z},r.q.w});b3Body_SetType(r.id,b3_dynamicBody);propMass(r);}
+    float a=r.r[0]*.7f,b=r.r[2]*.7f;V3 pt[4]={{a,0,b},{-a,0,b},{a,0,-b},{-a,0,-b}};floatBody(r.id,r.pos,r.q,W_(b3Body_GetLinearVelocity(r.id)),W_(b3Body_GetAngularVelocity(r.id)),W_(b3Body_GetWorldCenterOfMass(r.id)),pt,4,r.vol,r.r[1],r.r[0]*r.r[2]*2.2f,r.m,dt);}}
+
+// ------------------------------------------------------------ foam and spray
+static const int MS=1800;static float sp_[MS*7];static int ns=0;static float roar=0; // x y z vx vy vz life
+static void drop(V3 p,V3 v,float l){if(ns<MS){float*s=sp_+7*ns++;s[0]=p.x;s[1]=p.y;s[2]=p.z;s[3]=v.x;s[4]=v.y;s[5]=v.z;s[6]=l;}}
+static void froth(float dt){float rr=0;
+  for(int k=2;k<z1w;k++)for(int c=k*NX+1;c<k*NX+NX-1;c++){float H_=h[c];if(H_<.02f){foam[c]*=1-dt*3;if(foam[c]<1e-4f)foam[c]=0;continue;}float dv=(u[c+1]-u[c]+w[c+NX]-w[c])*IDX,U=.5f*(u[c]+u[c+1]),W=.5f*(w[c]+w[c+NX]),s2=U*U+W*W;if(s2<9&&dv>-3)continue;
+      // white water: where flow piles up on itself (the front of a broken wave) and where fast thin sheets tear
+      float g=cl(-dv*.6f-1.8f,0,16)*cl(s2*.025f,0,1)+(s2>140?cl((s2-140)*.004f,0,.8f)*cl(.9f-H_*.5f,.05f,1):0);if(foot[c])g+=cl(s2*.012f,0,2);foam[c]=cl(foam[c]+dt*g,0,1);rr+=s2*H_;
+      if(dv<-8&&s2>60&&H_>.12f){float pr=dt*cl((-dv-8)*.35f,0,5)*cl(H_*1.5f,0,1);if(rnd()<pr){float s=sqrtf(s2);drop({(c%NX+rnd())*DX,bed[c]+H_,(k+rnd())*DX},{U*1.05f+(rnd()-.5f)*4,3+s*.5f*rnd(),W*1.05f+(rnd()-.5f)*4},.9f);}}}
+  for(auto&b:H)if(!b.gone)for(int c:b.cells){int i=c%NX,k=c/NX;float V=0,y=bed[c];static const int o[4]={1,-1,NX,-NX};for(int q=0;q<4;q++){int n=c+o[q];if(own[n]>=0||h[n]<.03f)continue;float in=q<2?.5f*(u[n]+u[n+1])*(q?1:-1):.5f*(w[n]+w[n+NX])*(q==2?-1:1);V=std::max(V,in);y=std::max(y,bed[n]+h[n]);}
+      if(V>5){float pr=dt*cl((V-5)*1.6f,0,30);while(pr>0){if(rnd()<pr){float a=rnd()*6.28f,up=V*(.6f+.8f*rnd());drop({(i+.5f)*DX+cosf(a)*.5f,y,(k+.5f)*DX+sinf(a)*.5f},{cosf(a)*V*.3f,up,sinf(a)*V*.3f-V*.1f},1.2f);}pr-=1;}}}
+  for(int i=0;i<ns;i++){float*s=sp_+7*i;s[4]-=G*dt;for(int q=0;q<3;q++)s[q]+=s[3+q]*dt;s[6]-=dt;bool dead=s[6]<=0||s[0]<0||s[2]<0||s[0]>=WX||s[2]>=WZ;if(!dead){int c=C((int)(s[0]*IDX),(int)(s[2]*IDX));if(s[1]<bed[c]+h[c]&&s[4]<0){dead=true;if(h[c]>.03f)foam[c]=fminf(1,foam[c]+.18f);else wt[c]=fminf(1,wt[c]+.2f);}}if(dead){memcpy(s,sp_+7*--ns,28);i--;}}
+  // foam rides the current and slowly fades
+  for(int k=1;k<z1w;k++)for(int c=k*NX+1;c<k*NX+NX-1;c++){if(foam[c]<.004f&&foam[c-1]<.004f&&foam[c+1]<.004f&&foam[c-NX]<.004f&&foam[c+NX]<.004f){fo2[c]=0;continue;}if(h[c]<.02f){fo2[c]=foam[c];continue;}float x=(c%NX+.5f)-dt*IDX*.5f*(u[c]+u[c+1]),z=(k+.5f)-dt*IDX*.5f*(w[c]+w[c+NX]);fo2[c]=bilin(foam,x*DX,z*DX)*(1-dt*.36f);if(fo2[c]<1e-4f)fo2[c]=0;}
+  for(int k=1;k<z1w;k++)memcpy(foam+k*NX+1,fo2+k*NX+1,(NX-2)*4);roar+=(rr*DX*DX*.00016f-roar)*.15f;}
+
+// ------------------------------------------------------------ setting up
+X void begin(int seed,float tide0){if(b3World_IsValid(world))b3DestroyWorld(world);if(hf&&landMade)b3DestroyHeightField(hf);landMade=false;hf=nullptr;rs=seed*2654435761u+99;b3WorldDef d=b3DefaultWorldDef();d.gravity={0,-G,0};d.restitutionThreshold=6;d.contactSpeed=8;world=b3CreateWorld(&d);
+  P.clear();K.clear();H.clear();R_.clear();ns=nev=ng=0;live=false;roar=0;tide=tideTo=tide0;bucket=0;tick=0;makeBeach();}
+// a natural bump, bank or gully in the beach
+X void hill(float x,float z,float rx,float rz,float a){for(int k=1;k<NZ-1;k++)for(int i=0;i<NX;i++){float px=((i+.5f)*DX-x)/rx,pz=((k+.5f)*DX-z)/rz,q=px*px+pz*pz;if(q<1){int c=C(i,k);float t=smooth(1,.35f,q);bed[c]+=a*t;base0[c]=b_[c]=bed[c];wt[c]=fmaxf(wt[c],.35f*smooth(0,.2f,t));}}}
+// make a flat footing of any outline (inside() < 0 is inside). Sand it needs or frees goes through the bucket.
+template<class F>static float pad(float x,float z,float R,F inside,float up,bool keep,float y){float n=0,s=0,mn=1e9;int a0=std::max(2,(int)((x-R)*IDX)),a1=std::min(NX-3,(int)((x+R)*IDX)),b0=std::max(2,(int)((z-R)*IDX)),b1=std::min(NZ-3,(int)((z+R)*IDX));
+  for(int k=b0;k<=b1;k++)for(int i=a0;i<=a1;i++)if(inside((i+.5f)*DX-x,(k+.5f)*DX-z)<.2f){float b=bed[C(i,k)];n++;s+=b;mn=fminf(mn,b);}if(!keep)y=(n?s/n:bilin(bed,x,z))+up;if(keep)return y;
+  float dv=0;for(int k=b0;k<=b1;k++)for(int i=a0;i<=a1;i++){int c=C(i,k);if(own[c]>=0)continue;float t=smooth(1.f,.25f,inside((i+.5f)*DX-x,(k+.5f)*DX-z));if(t>0){float d=(y-bed[c])*t;bed[c]+=d;dv+=d;b_[c]=bed[c];wt[c]=fmaxf(wt[c],.4f*t);}}bucket=fmaxf(0,bucket-dv*DX*DX);handRow=std::max(handRow,b1+60);return y;}
+// thickness, height, end cuts, slope and design for the next wall or gate
+static float sp[8]={1.5f,3.2f,0,0,0,0,0,0};static int spStyle=0;X void wallSpec(float th,float ht,float kA,float kB,float slope,float eA,float eB,int style){sp[0]=th;sp[1]=ht;sp[2]=kA;sp[3]=kB;sp[4]=slope;sp[5]=eA;sp[6]=eB;spStyle=style;}
+X void retake(int b){takeCells(b);}
+X void join(int b,int e,int o){if(b>=0&&b<(int)H.size())H[b].join[e]=o;}
+static void openB(int type,float x,float y,float z,float rot,float r,float Ht,float len_,int on){Building b;b.type=type;b.x=x;b.y=y;b.z=z;b.rot=rot;b.r=r;b.H=Ht;b.len=len_;b.left=1;b.gone=b.dam=false;b.on=on;b.col=curCol;b.topstyle=0;b.vol=0;b.chg=false;b.th=type==3||type==4?sp[0]:r;b.kA=type==3?sp[2]:0;b.kB=type==3?sp[3]:0;b.slope=type==3?sp[4]:0;b.eA=type==3?sp[5]:0;b.eB=type==3?sp[6]:0;b.style=type==3?spStyle:0;b.join[0]=b.join[1]=-1;b.p0=P.size();b.p1=0;H.push_back(b);}
+static int closeB(){int bi=H.size()-1;Building&b=H.back();b.p1=P.size();std::vector<int>all;for(int i=b.p0;i<b.p1;i++){P[i].bl=bi;b.vol+=P[i].vol;all.push_back(i);}newCluster(all,true,{b.x,b.y,b.z},{0,0,0,1},{0,0,0},{0,0,0},bi);if(b.on>=0){Building&u_=H[b.on];u_.kids.push_back(bi);if(b.r>u_.r*.62f&&!u_.chg&&!u_.topstyle){u_.topstyle=1;makeVox(u_);u_.v.dirty=true;}}makeVox(H[bi]);takeCells(bi);return bi;}
+// how much sand a mould holds. type 0 round tower, 1 square tower, 2 cone, 3 wall piece (len), 4 gate, 5 tall keep; size 0-2
+static float dimR(int t,int s){static const float R[6][3]={{1.35f,2.1f,3.0f},{1.25f,1.95f,2.8f},{1.3f,2.0f,2.9f},{1.1f,1.5f,2.0f},{1.3f,1.7f,2.2f},{1.9f,2.7f,3.6f}};return R[t][s];}
+static float dimH(int t,int s){static const float R[6][3]={{3.0f,4.8f,6.6f},{2.8f,4.4f,6.0f},{2.0f,3.0f,4.3f},{2.2f,3.2f,4.4f},{3.6f,4.8f,6.2f},{6.0f,8.4f,11.f}};return R[t][s];}
+X float mouldR(int t,int s){return dimR(t,s);}X float mouldH(int t,int s){return dimH(t,s);}
+X float mouldCost(int t,int s,float len){float r=dimR(t,s),h=dimH(t,s);switch(t){case 1:return 3.45f*r*r*h;case 2:return 1.2f*r*r*h;case 3:return len*r*h;case 4:return r*(1.5f*r*h*2+2.6f*1.6f);default:return 2.65f*r*r*h;}}
+X float topOf(int b){return b<0||b>=(int)H.size()?0:H[b].y+H[b].H;}
+// put a mould down. on: building to stand on, or -1 for the sand. keep: use height y as it is (when a saved beach comes back)
+X int build(int t,int size,float x,float z,float rot,float len,int on,int keep,float y,int seed,int endless){if((int)P.size()>4060||H.size()>255)return-1;const float r=t==3?sp[0]:dimR(t,size),Ht=t==3?sp[1]:dimH(t,size);uint32_t was=rs;rs=seed*2654435761u+77;if(!rs)rs=1;bool st=on>=0;const float cs_=cosf(rot),sn=sinf(rot);
+  auto box=[&](float hx,float hz){return[=](float px,float pz){float a=px*cs_+pz*sn,b=-px*sn+pz*cs_;return fmaxf(fabsf(a)-hx,fabsf(b)-hz);};};
+  if(st){if(!keep)y=topOf(on);}else if(t==3){}else if(t==4)y=pad(x,z,len*.5f+3*r+3,box(1.3f+1.5f*r,sp[0]*.5f),0,keep,y);else if(t==1)y=pad(x,z,r*1.5f+2,box(r,r),.05f,keep,y);else y=pad(x,z,r+2,[=](float a,float b){return hypotf(a,b)-r;},.05f,keep,y);
+  openB(t,x,y,z,rot,r,Ht,len,on);const V3 d={cs_,0,sn};
+  if(t==0||t==1)tower(r,r*(t?.88f:.82f),Ht,4,size==0?2:3,t,t==1,rot);else if(t==5)tower(r,r*.80f,Ht,size?5:4,size==2?5:4,5,false,0);
+  else if(t==2){V3 lo[10],hi[10];for(int i=0;i<10;i++){float a=i*.62832f;lo[i]={r*cosf(a),0,r*sinf(a)};hi[i]={.14f*r*cosf(a),Ht,.14f*r*sinf(a)};}solid(lo,hi,10,3,0,{0,0,0});}
+  else if(t==3){float g=Ht/2+(rnd()-.5f)*.3f;block(-.5f*len*d,.5f*len*d,r,0,g,2,0,sp[2],sp[3]);block(-.5f*len*d,.5f*len*d,r,g,Ht,2,1,sp[2],sp[3]);}
+  else if(t==4){float w=1.3f,q=1.5f*r,g=Ht*.62f;for(int s=-1;s<2;s+=2){V3 a=(s*w)*d,b=(s*(w+q))*d;const float t_=sp[0];block(a,b,t_,0,g*.5f,4,0);block(a,b,t_,g*.5f,g,4,1);block((s*.02f)*d,b,t_,g,Ht,4,2);}}
+  rs=was;(void)endless;return closeB();}
+// take a building away; its sand goes back into the bucket
+X float eraseB(int bi){if(bi<0||bi>=(int)H.size()||H[bi].gone)return 0;Building&b=H[bi];b.gone=true;b.left=0;for(int i=b.p0;i<b.p1;i++)leave(i);freeCells(b);b.v=Vox();if(b.on>=0){auto&k=H[b.on].kids;k.erase(std::remove(k.begin(),k.end(),bi),k.end());}stir=2;return b.vol;}
+X void clearBuildings(){for(auto&k:K)if(k.alive){b3DestroyBody(k.id);k.alive=false;}for(auto&b:H)freeCells(b);P.clear();K.clear();H.clear();ng=0;}
+// what a finger points at: 1 + the castle chunk the ray meets first, or 0. The spot is in rayAt.
+static float ra[8];X float*rayAt(){return ra;}
+X int ray(float x,float y,float z,float dx,float dy,float dz){b3QueryFilter f=b3DefaultQueryFilter();f.maskBits=2;b3RayResult q=b3World_CastRayClosest(world,B_({x,y,z}),B_({dx,dy,dz}),f);if(!q.hit)return 0;ra[0]=q.point.x;ra[1]=q.point.y;ra[2]=q.point.z;ra[3]=q.normal.x;ra[4]=q.normal.y;ra[5]=q.normal.z;ra[6]=q.fraction;return(int)(intptr_t)b3Shape_GetUserData(q.shapeId);}
+// loose clumps settle into the beach at once, for undo and saving
+X void hush(){for(int i=0;i<ng;i++)spill(gr[i].p.x,gr[i].p.z,.7f,gr[i].vol,gr[i].col);ng=0;for(size_t k=0;k<K.size();k++)if(K[k].alive&&!K[k].fixed){std::vector<int>p=K[k].p;for(int i:p)shatter(i,{0,0,0});}for(int i=0;i<ng;i++)spill(gr[i].p.x,gr[i].p.z,.7f,gr[i].vol,gr[i].col);ng=0;}
+// the sand cells of a damaged building, to save and bring back
+X uint8_t*voxPtr(int b){return H[b].v.d.data();}
+X uint8_t*voxSave(int bi){static std::vector<uint8_t>o;Building&b=H[bi];Vox&v=b.v;o=v.d;for(size_t c=0;c<o.size();c++)if(o[c]&&(v.pid[c]==255||!standing(P[v.first+v.pid[c]])))o[c]=0;return o.data();}
+X void clearLoose(){ng=0;for(size_t k=0;k<K.size();k++)if(K[k].alive&&!K[k].fixed){std::vector<int>p=K[k].p;for(int i:p){Vox&v=H[P[i].bl].v;for(size_t e=0;e<v.d.size();e++)if(v.pid[e]==i-v.first)v.d[e]=0;v.dirty=true;leave(i);}}}
+X void recolour(int b,int c){H[b].col=c;if(H[b].chg)H[b].v.dirty=true;}
+// put a toy somewhere by hand
+X void propSet(int i,float x,float z){Prop&r=R_[i];if(!r.alive)return;x=cl(x,2,WX-2);z=cl(z,8,WZ-3);if(!r.fixed){b3Body_SetType(r.id,b3_staticBody);r.fixed=true;r.q=yawQ(r.yaw);}r.pos={x,std::max(bilin(bed,x,z),b_[C((int)(x*IDX),(int)(z*IDX))])+r.r[1],z};b3Body_SetTransform(r.id,B_(r.pos),{{r.q.x,r.q.y,r.q.z},r.q.w});}X int voxLen(int b){return H[b].dam?H[b].v.d.size():0;}X int voxMake(int b){if(!H[b].dam)makeVox(H[b]);H[b].v.dirty=true;return H[b].v.d.size();}
+X void voxSet(int bi){Building&b=H[bi];Vox&v=b.v;b.chg=true;std::vector<float>m(b.p1-b.p0,0);float t=0;for(size_t c=0;c<v.d.size();c++)if(v.d[c]&&v.pid[c]!=255){m[v.pid[c]]+=v.d[c];t+=v.d[c];}for(int i=b.p0;i<b.p1;i++){if(m[i-b.p0]<=0)leave(i);}{std::vector<int>wn(b.p1-b.p0,0);for(size_t c=0;c<v.d.size();c++)if(v.dk[c]&&v.d[c]>40&&v.pid[c]!=255)wn[v.pid[c]]++;for(int i=b.p0;i<b.p1;i++)P[i].win=wn[i-b.p0]>=P[i].win0*.86f;}b.left=t*v.du/b.vol;v.dirty=v.moved=true;takeCells(bi);}
+// is there still sand at this spot of a building (place relative to its foot)?
+X int sandAt(int bi,float x,float y,float z){if(bi<0||bi>=(int)H.size())return 0;const Building&b=H[bi];if(b.gone)return 0;if(!b.dam)return 1;const Vox&v=b.v;int hit=0;for(int o=0;o<3&&!hit;o++){int i=(int)((x-v.ox)/v.s),j=(int)((y-v.oy)/v.s)-o,k=(int)((z-v.oz)/v.s);for(int a=-1;a<2&&!hit;a++)for(int e=-1;e<2;e++){int I=i+a,L=k+e;if(I<0||L<0||j<0||I>=v.nx||L>=v.nz||j>=v.ny)continue;if(v.d[v.at(I,j,L)]>60){hit=1;break;}}}return hit;}
+X int damaged(int b){return H[b].chg;}X int solidAt(float x,float z){int c=C((int)cl(x*IDX,0,NX-1),(int)cl(z*IDX,0,NZ-1));return own[c]>=0?own[c]+1:0;}X float topAt(float x,float z){int c=C((int)cl(x*IDX,0,NX-1),(int)cl(z*IDX,0,NZ-1));return std::max(b_[c],bed[c]);}
+X void setColour(int c){curCol=c;}X void palette(int i,float r,float g,float b){pal[i][0]=r;pal[i][1]=g;pal[i][2]=b;}X uint8_t*tintPtr(){return tint;}X int tintFresh(){int f=tintNew;tintNew=false;return f;}X void tintTouched(){tintNew=true;}
+X float paintAt(float x,float z,float r){float n=0;brush(x,z,r,[&](int c,float g){if(g>.02f){tintAt(c,curCol,curCol?g*.10f:g*.2f);n+=g;}});return n;}
+X int buildingOf(int p){return p<0||p>=(int)P.size()?-1:P[p].bl;}
+X int prop(int kind,float x,float z,float yaw){Prop r;memset(&r,0,sizeof r);r.kind=kind;r.alive=r.fixed=true;const float S[3][3]={{.85f,.8f,1.05f},{1.15f,1.15f,1.15f},{.8f,.55f,1.7f}},M[3]={1.1f,.55f,2.0f},Vv[3]={3.6f,5.8f,5.2f};memcpy(r.r,S[kind],12);r.m=M[kind];r.vol=Vv[kind];r.pos={x,bilin(bed,x,z)+r.r[1],z};r.q=yawQ(yaw);b3BodyDef d=b3DefaultBodyDef();d.type=b3_staticBody;d.position=B_(r.pos);d.rotation={{r.q.x,r.q.y,r.q.z},r.q.w};d.angularDamping=.9f;d.linearDamping=.05f;r.id=b3CreateBody(world,&d);b3ShapeDef s=b3DefaultShapeDef();s.density=1;s.filter.categoryBits=4;s.baseMaterial.friction=.4f;s.baseMaterial.restitution=kind==1?.5f:.2f;
+  if(kind==1){b3Sphere o;o.center={0,0,0};o.radius=r.r[0];b3CreateSphereShape(r.id,&s,&o);}else{b3BoxHull b=b3MakeBoxHull(r.r[0]*.95f,r.r[1]*.97f,r.r[2]*.95f);b3CreateHullShape(r.id,&s,&b.base);}R_.push_back(r);return R_.size()-1;}
+// ------------------------------------------------------------ the player
+X void strokeStart(){strokeBegin();}
+X float handAt(float x,float z,int mode,float r,float depth,int endless){return z<22?0:hand(x,z,mode,r,depth,endless);}
+X float levelAt(float x,float z,float r,float y,int endless){return z<22?0:level_(x,z,r,y,endless);}X float smoothAt(float x,float z,float r){return z<22?0:smooth_(x,z,r);}
+X void pourAt(float x,float z,float r,float v){pour_(x,z,r,v);}X void setSink(float s){sink=s;}X void setTideNow(float t){tide=tideTo=t;}
+X void calmWater(){memset(u,0,sizeof u);memset(w,0,sizeof w);memset(foam,0,sizeof foam);memset(cs,0,sizeof cs);nw=0;for(int c=0;c<NC;c++)h[c]=own[c]<0&&c/NX<150?fmaxf(0,tide-bed[c]):0;}
+X float*hPtr(){return h;}X float*basePtr(){return base0;}X float*trailNowPtr(){return trailNow;}
+X float bucketLeft(){return bucket;}X void setBucket(float v){bucket=v;}
+X void tune(int k,float v){if(k==0)CRUSH=v;if(k==1)WEAR=v;if(k==2)HANG=v;if(k==3)SCOUR=v;if(k==4)Ke=v;if(k==5)Kcap=v;}
+X int gridSize(){return NC;}X float*bedPtr(){return bed;}X float*wetPtr(){return wt;}X float*trailPtr(){return trail;}
+X void bedChanged(){for(int c=0;c<NC;c++)setBed(c);handRow=NZ;stir=2;}
+// ------------------------------------------------------------ waves
+X void waveClear(){nw=0;}X void wave(float H_,float dur,float x0,float focus,float delay){{int n=0;for(int i=0;i<nw;i++)if(seaT-wv[i].t0<9)wv[n++]=wv[i];nw=n;}if(nw<8){wv[nw++]={seaT+delay,H_,dur,x0,focus};}if(!live){live=true;memset(trailNow,0,sizeof trailNow);makeLand();}}
+X void setTide(float t){tideTo=t;}
+X void calm(){live=false;nw=0;memcpy(trail,trailNow,sizeof trail);} // the wave is over: remember where it reached
+X float etaAt(float x,float t){return etaIn(x,seaT+t);}
+static void pull(){for(size_t c=0;c<K.size();c++){Cluster&k=K[c];if(!k.alive)continue;if(k.fixed){k.awake=false;continue;}k.awake=b3Body_IsAwake(k.id);k.pos=W_(b3Body_GetPosition(k.id));b3Quat q=b3Body_GetRotation(k.id);k.q={q.v.x,q.v.y,q.v.z,q.s};k.v=W_(b3Body_GetLinearVelocity(k.id));k.om=W_(b3Body_GetAngularVelocity(k.id));k.wc=k.pos+rot(k.q,k.com);if(k.wc.z>WZ||k.wc.z<0||k.wc.x<0||k.wc.x>WX||k.wc.y<-12){std::vector<int>p=k.p;for(int i:p){seaLost+=P[i].vol*P[i].left;Vox&v=H[P[i].bl].v;for(size_t e=0;e<v.d.size();e++)if(v.pid[e]==i-v.first)v.d[e]=0;leave(i);}}}
+  for(auto&r:R_)if(r.alive&&!r.fixed){r.pos=W_(b3Body_GetPosition(r.id));b3Quat q=b3Body_GetRotation(r.id);r.q={q.v.x,q.v.y,q.v.z,q.s};if(r.pos.z>WZ||r.pos.y<-9||r.pos.x<-1||r.pos.x>WX+1||r.pos.z<-1){b3DestroyBody(r.id);r.alive=false;}}}
+static float knock=0;X void setKnock(float f){knock=f;}
+X int step(float dt){nev=0;tick++;tide+=cl(tideTo-tide,-.35f*dt,.35f*dt);int n=1+(int)(maxS*dt*IDX/.72f);if(n>7)n=7;for(int s=0;s<n;s++)waterSub(dt/n);sandStep(dt);
+  bool fall=false;for(auto&k:K)if(k.alive&&!k.fixed)fall=true;bool toys=false;for(auto&r:R_)if(r.alive&&!r.fixed)toys=true;stir-=dt;
+  if(fall||toys){landAge+=dt;if(!landMade||landAge>.4f)makeLand();pull();buoy(dt);b3World_Step(world,dt,2);pull();loose(dt);}else buoy(dt);
+  castleStep(dt,tick);grains(dt);froth(dt);
+  return n;}
+// ------------------------------------------------------------ pictures for the page
+static uint16_t half(float f){union{float f;uint32_t u;}v={f};uint32_t s=(v.u>>16)&0x8000;int e=((v.u>>23)&255)-112;uint32_t m=v.u&0x7fffff;if(e<=0)return s;if(e>=31)return s|0x7bff;return(s|(e<<10)|(m>>13))+((m>>12)&1);}
+static uint16_t tw_[NC*4],tb_[NC*2];static uint8_t ta_[NC*4],near_[NC];
+static inline float ref(int c){return((c/NX+.5f)*DX-30)*.05f;}   // heights are sent relative to a sloping plane so half floats stay precise
+// the border cells of the grid are not simulated: show their neighbours there, so the beach carries on smoothly past the edges
+template<class T>static void rim(T*t,int n){for(int i=0;i<NX*n;i++)t[i]=t[i+NX*n];for(int k=0;k<NZ;k++){T*r=t+k*NX*n;for(int q=0;q<n;q++){r[q]=r[n+q];r[(NX-1)*n+q]=r[(NX-2)*n+q];}}}
+// water: surface height, speed x, speed z, foam. Dry cells beside water borrow its level so the shoreline is smooth.
+X uint16_t*waterTex(){memset(near_,0,NC);for(int k=0;k<NZ;k++)for(int i=0;i<NX;i++){int c=C(i,k);if(h[c]>.03f&&own[c]<0)for(int b=std::max(0,k-2);b<=std::min(NZ-1,k+2);b++){int a0=std::max(0,i-2),a1=std::min(NX-1,i+2);memset(near_+C(a0,b),1,a1-a0+1);if(i&&h[c-1]>.03f&&own[c-1]<0&&i>4)continue;}}
+  for(int k=0;k<NZ;k++)for(int i=0;i<NX;i++){int c=C(i,k);uint16_t*o=tw_+c*4;float y;if(h[c]>.015f&&own[c]<0)y=bed[c]+h[c];else if(!near_[c])y=bed[c]-.35f;else{float s=0;int n=0;for(int b=-2;b<=2;b++)for(int a=-2;a<=2;a++){int I=i+a,L=k+b;if(I<0||L<0||I>=NX||L>=NZ)continue;int q=C(I,L);if(h[q]>.03f&&own[q]<0){int wt_=(abs(a)<2&&abs(b)<2)?4:1;s+=wt_*(bed[q]+h[q]);n+=wt_;}}y=n?s/n:bed[c]-.35f;if(n&&own[c]<0)y=fminf(y,bed[c]+.01f)-.04f;}
+    o[0]=half(y-ref(c));o[1]=half(i<NX-1?.5f*(u[c]+u[c+1]):0);o[2]=half(k<NZ-1?.5f*(w[c]+w[c+NX]):0);o[3]=half(foam[c]);}
+  for(int k=0;k<NZ;k++){uint16_t*r=tw_+k*NX*4;for(int q=0;q<4;q++){r[q]=r[4+q];r[(NX-1)*4+q]=r[(NX-2)*4+q];}}return tw_;}
+X uint16_t*bedTex(){for(int c=0;c<NC;c++){tb_[c*2]=half(bed[c]-ref(c));tb_[c*2+1]=half(wt[c]);}for(int k=0;k<NZ;k++){uint16_t*r=tb_+k*NX*2;for(int q=0;q<2;q++){r[q]=r[2+q];r[(NX-1)*2+q]=r[(NX-2)*2+q];}}return tb_;}
+// extra shading: last wave's reach, sand in the water, sun shadow cast by the sand itself, and darker hollows
+X uint8_t*shadeTex(){static float sh[NC],bl[NC],tm[NC];const float down=.295f,sl=.4f;for(int k=0;k<NZ;k++)sh[k*NX]=bed[k*NX];for(int i=1;i<NX;i++)for(int k=0;k<NZ;k++){int c=C(i,k),q=C(i-1,k),r=k<NZ-1?q+NX:q;sh[c]=fmaxf(bed[c],sh[q]*(1-sl)+sh[r]*sl-down);}
+  const int W=5;for(int k=0;k<NZ;k++){float s=0;for(int i=-W;i<=W;i++)s+=bed[C(std::max(0,i),k)];for(int i=0;i<NX;i++){tm[C(i,k)]=s;s+=bed[C(std::min(NX-1,i+W+1),k)]-bed[C(std::max(0,i-W),k)];}}
+  static float col[NX];for(int i=0;i<NX;i++){col[i]=0;for(int k=-W;k<=W;k++)col[i]+=tm[C(i,std::max(0,k))];}for(int k=0;k<NZ;k++){const float*a=tm+C(0,std::min(NZ-1,k+W+1)),*b=tm+C(0,std::max(0,k-W));for(int i=0;i<NX;i++){bl[C(i,k)]=col[i]/((2*W+1)*(2*W+1));col[i]+=a[i]-b[i];}}
+  for(int k=0;k<NZ;k++)for(int i=0;i<NX;i++){int c=C(i,k);uint8_t*o=ta_+c*4;float t=0;if(i&&k&&i<NX-1&&k<NZ-1)t=(trail[c]*2+trail[c-1]+trail[c+1]+trail[c-NX]+trail[c+NX])/6;else t=trail[c];o[0]=(uint8_t)(t*255);o[1]=(uint8_t)(255*cl(h[c]>.02f?cs[c]/(h[c]+.05f)*9:cs[c]>0,0,1));o[2]=(uint8_t)(255*(1-smooth(.02f,.4f,sh[c]-bed[c])));o[3]=(uint8_t)(255*cl(.62f+(bed[c]-bl[c])*.42f,0,1));}rim(ta_,4);return ta_;}
+X int pieceCount(){return P.size();}X int buildingCount(){return H.size();}X int propCount(){return R_.size();}X int sprayCount(){return ns;}X float*spray(){return sp_;}X float*events(){return ev;}X int eventCount(){return nev;}
+X float*pieceShape(int i){static float o[96];Piece&p=P[i];o[0]=p.n;o[1]=p.kind;o[2]=p.lay;o[3]=p.bl;o[4]=p.c.x;o[5]=p.c.y;o[6]=p.c.z;o[7]=p.ax.x;o[8]=p.ax.y;o[9]=p.ax.z;for(int k=0;k<2*p.n;k++){o[10+k*3]=p.p[k].x;o[11+k*3]=p.p[k].y;o[12+k*3]=p.p[k].z;}return o;}
+// per piece: x y z -, turn (4), still in one piece?, -, loose, -
+X float*pieceState(){static float o[4096*12];for(size_t i=0;i<P.size()&&i<4096;i++){Piece&p=P[i];float*q=o+i*12;if(p.cl<0||!K[p.cl].alive){memset(q,0,48);q[1]=-60;q[7]=1;continue;}const Cluster&k=K[p.cl];V3 c=k.pos+rot(k.q,p.c);q[0]=c.x;q[1]=c.y;q[2]=c.z;q[3]=0;q[4]=k.q.x;q[5]=k.q.y;q[6]=k.q.z;q[7]=k.q.w;q[8]=H[p.bl].chg?0:1;q[9]=p.win?1:0;q[10]=k.fixed?0:1;q[11]=0;}return o;}
+X int grainCount(){return ng;}X void detail(int n){most=(int)cl(n,500,MG);}X float*grainState(){static float o[MG*12];for(int i=0;i<ng;i++){Grain&g=gr[i];float*q=o+i*12;q[0]=g.p.x;q[1]=g.p.y-g.sink*g.r*1.5f;q[2]=g.p.z;q[3]=g.r;q[4]=g.q.x;q[5]=g.q.y;q[6]=g.q.z;q[7]=g.q.w;const float*c=pal[g.col];q[8]=c[0];q[9]=c[1];q[10]=c[2];q[11]=g.wet;}return o;}
+// ---- skin of a damaged building: a smooth surface through its sand cells (surface nets). Each falling group gets its own skin, so cracks open up.
+static std::vector<float>mv;static std::vector<uint32_t>mi_;X float*skinVerts(){return mv.data();}X uint32_t*skinIndex(){return mi_.data();}X int skinIndexCount(){return mi_.size();}
+X int nextSkin(){for(size_t i=0;i<H.size();i++)if(H[i].dam&&H[i].v.dirty&&!H[i].gone){H[i].chg=true;return i;}return-1;}
+X int skin(int bi){Building&b=H[bi];Vox&v=b.v;v.dirty=false;mv.clear();mi_.clear();const int nx=v.nx,ny=v.ny,nz=v.nz,N=nx*nz;const float s=v.s;std::vector<int>grp;int np=b.p1-b.p0,cl_[64];for(int i=0;i<np&&i<64;i++){const Piece&p=P[b.p0+i];cl_[i]=p.cl<0?-1:p.cl;if(p.cl>=0&&std::find(grp.begin(),grp.end(),p.cl)==grp.end())grp.push_back(p.cl);}
+  static std::vector<float>f;static std::vector<int>id;for(int g:grp){int any=-1;for(int i=0;i<np;i++)if(cl_[i]==g){any=b.p0+i;break;}const V3 pc=P[any].c;f.assign((ny+1)*N,0);for(int c=0;c<ny*N;c++){int a=v.pid[c];if(v.d[c]&&a<np&&cl_[a]==g)f[c+N]=v.d[c];}bool st=K[g].fixed;if(st&&b.type!=3)for(int c=0;c<N;c++)f[c]=f[c+N];   // the foot carries on into the beach
+    id.assign((ny+1)*N,-1);for(int j=0;j<ny;j++)for(int k=0;k<nz-1;k++)for(int i=0;i<nx-1;i++){int c=(j*nz+k)*nx+i;float q[8];int mask=0;for(int o=0;o<8;o++){q[o]=f[c+(o&1)+(o>>1&1)*nx+(o>>2)*N];if(q[o]>ISO)mask|=1<<o;}if(!mask||mask==255)continue;float x=0,y=0,z=0;int n=0;static const int E[12][2]={{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};for(auto&e:E){float a=q[e[0]],d=q[e[1]];if((a>ISO)==(d>ISO))continue;float t=(ISO-a)/(d-a);int A=e[0],B_2=e[1];x+=(A&1)+t*((B_2&1)-(A&1));z+=(A>>1&1)+t*((B_2>>1&1)-(A>>1&1));y+=(A>>2)+t*((B_2>>2)-(A>>2));n++;}x/=n;y/=n;z/=n;
+          V3 nn={(q[0]+q[2]+q[4]+q[6])-(q[1]+q[3]+q[5]+q[7]),(q[0]+q[1]+q[2]+q[3])-(q[4]+q[5]+q[6]+q[7]),(q[0]+q[1]+q[4]+q[5])-(q[2]+q[3]+q[6]+q[7])};auto F=[&](int e){return e>=0&&e<(ny+1)*N?f[e]:0.f;};nn.x+=.5f*(F(c-1)-F(c+2)+F(c-1+nx+N)-F(c+2+nx+N));nn.z+=.5f*(F(c-nx)-F(c+2*nx)+F(c-nx+1+N)-F(c+2*nx+1+N));nn.y+=.5f*(F(c-N)-F(c+2*N)+F(c-N+1+nx)-F(c+2*N+1+nx));nn=nrm(nn);
+          float W=0,dk=0;int m=0;for(int o=0;o<8;o++)if(mask>>o&1){int e=c-N+(o&1)+(o>>1&1)*nx+(o>>2)*N;if(e<0)e+=N;W+=v.wet[e];dk+=v.dk[e]&&v.pid[e]!=255&&!P[v.first+v.pid[e]].win;m++;}W/=m*255.f;dk/=m;id[c]=mv.size()/14;const float*C_=pal[b.col];float sh=1-.50f*smooth(.1f,.9f,W);V3 col={C_[0]*sh,C_[1]*sh*(1-.04f*W),C_[2]*sh*(1-.10f*W)};if(dk>.5f)col={.145f,.06f,.018f};V3 p={v.ox+(i+.5f+x)*s,v.oy+(j-.5f+y)*s,v.oz+(k+.5f+z)*s};
+          float turn=b.rot-6.2832f*floorf(b.rot/6.2832f);float o[14]={p.x-pc.x,p.y-pc.y,p.z-pc.z,nn.x,nn.y,nn.z,(float)any,pc.x,pc.y,pc.z,(b.style==3?13+turn:3),col.x,col.y,col.z};mv.insert(mv.end(),o,o+14);}
+    auto quad=[&](int a,int d,int e,int g_,bool fl){int A=id[a],D=id[d],E=id[e],G_=id[g_];if(A<0||D<0||E<0||G_<0)return;if(fl){uint32_t q[6]={(uint32_t)A,(uint32_t)D,(uint32_t)E,(uint32_t)A,(uint32_t)E,(uint32_t)G_};mi_.insert(mi_.end(),q,q+6);}else{uint32_t q[6]={(uint32_t)A,(uint32_t)E,(uint32_t)D,(uint32_t)A,(uint32_t)G_,(uint32_t)E};mi_.insert(mi_.end(),q,q+6);}};
+    for(int j=1;j<ny;j++)for(int k=1;k<nz-1;k++)for(int i=1;i<nx-1;i++){int c=(j*nz+k)*nx+i;bool a=f[c]>ISO;if(a!=(f[c+1]>ISO))quad(c-nx-N,c-N,c,c-nx,!a);if(a!=(f[c+nx]>ISO))quad(c-1-N,c-1,c,c-N,!a);if(a!=(f[c+N]>ISO))quad(c-1-nx,c-nx,c,c-1,!a);}}
+  return mv.size()/14;}
+X float*propState(){static float o[64*10];for(size_t i=0;i<R_.size()&&i<64;i++){Prop&r=R_[i];float*q=o+i*10;q[0]=r.pos.x;q[1]=r.alive?r.pos.y:-60;q[2]=r.pos.z;q[3]=r.q.x;q[4]=r.q.y;q[5]=r.q.z;q[6]=r.q.w;q[7]=r.kind;q[8]=r.fixed;}return o;}
+X float*buildingState(){static float o[260*10];for(size_t i=0;i<H.size()&&i<256;i++){Building&b=H[i];float*q=o+i*10;q[0]=b.gone?0:b.left;q[1]=b.x;q[2]=b.y;q[3]=b.z;q[4]=b.H;q[5]=b.type;q[6]=b.r;q[7]=b.rot;q[8]=b.gone;q[9]=b.vol;}return o;}
+X float groundAt(float x,float z){return bilin(bed,x,z);}X float baseAt(float x,float z){return bilin(base0,x,z);}X float depthAt(float x,float z){return bilin(h,x,z);}X float speedAt(int k,float x,float z){return bilin(k?w:u,x,z);}X float wetAt(float x,float z){return bilin(wt,x,z);}
+X float info(int k){switch(k){case 0:return maxS;case 2:{double s=0;for(int c=NX;c<NC;c++)if(bed[c]>tide+.3f)s+=h[c];return s*DX*DX;}case 3:{int n=0;for(auto&q:K)n+=q.alive&&!q.fixed;return n+ng*.02f;}case 4:return roar;case 5:return 0;case 6:{float z=0;for(int c=0;c<NC;c++)if(trailNow[c]>.5f)z=fmaxf(z,c/NX*DX);return z;}
+  case 7:{double s=sandTotal();for(int i=0;i<ng;i++)s+=gr[i].vol;for(auto&b:H)if(!b.gone){if(!b.dam)s+=b.vol;else{double q=0;for(size_t c=0;c<b.v.d.size();c++)q+=b.v.d[c];s+=q*b.v.du;}}return s;}case 8:return tide;}return 0;}
+// a flat straight channel with a dam in the middle, to check the water against the exact answer
+X float damTest(float H0,float t,int k){static float keep=0;keep=G;for(int c=0;c<NC;c++){own[c]=-1;bed[c]=b_[c]=0;top_[c]=-99;cs[c]=u[c]=w[c]=0;h[c]=c/NX<NZ/2?H0:0;}tide=H0;nw=0;idle=0;float T=0;while(T<t){float dt=fminf(.12f/(1+2*sqrtf(G*H0)),t-T);waterSub(dt);T+=dt;if(dt<1e-6f)break;}idle=.12f;return h[C(NX/2,k)];}
+

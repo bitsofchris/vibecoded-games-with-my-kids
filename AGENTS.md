@@ -59,6 +59,7 @@ Still check with Chris before adding the backend for the first time.
 GitHub Pages, `main` branch, `/` root, custom domain via `CNAME` (`sophiaethan.com`).
 
 ```bash
+python3 tools/build-offline.py   # refresh the offline list first
 git add -A && git commit -m "..." && git push origin main
 ```
 
@@ -127,6 +128,25 @@ are scratch, not artifacts.
 7. **Add a tile to the root `index.html`** inside `<main class="games-grid">` —
    copy an existing `<!-- ═══ GAME CARD: ... ═══ -->` block.
 
+8. **Refresh the offline list.** After ANY change to a game or the home page,
+   run `python3 tools/build-offline.py` and commit `offline-files.json`.
+
+## Playing offline
+
+The home page has a ✈️ **Play offline** button that saves games on the device.
+
+- `offline-files.json` lists every file each game needs, with hashes. It is
+  generated (Python standard library only) and committed: this is not a build
+  step for the games, which still run without it. If it is stale, saved copies
+  don't get the update. `--check` tells you whether it is.
+- A new pinned CDN library, **and every file that library imports**, goes in
+  `LIBS` in `tools/build-offline.py`. Google Fonts are found automatically.
+- `sw.js` (service worker) asks the network first, so pushes still show up
+  immediately; saved copies are used only when the network fails or is slow.
+- `offline.js` does the saving, and updates saved games whenever the home page
+  is opened online.
+- To test: serve the repo, save a game, **stop the server**, and play it.
+
 ## Ages
 
 Sophia and Ethan are young (Ethan is 6). Design accordingly: no reading-heavy
@@ -153,7 +173,8 @@ in `spell-quest/classes.js` — nobody types them in on a device.
    sun was out.`).
 4. Never reuse or edit an `id` that has already been published — devices add
    each class/id once. Fix a typo by publishing a new id.
-5. Test, push to `main` (that is the deploy), and verify as usual.
+5. Run `python3 tools/build-offline.py` so saved offline copies get the words.
+6. Test, push to `main` (that is the deploy), and verify as usual.
 
 ## Dispatch workflow (how Chris uses this)
 

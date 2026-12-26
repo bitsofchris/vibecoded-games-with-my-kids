@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FURS, HATS, QUESTS, RANKS } from './config.js';
+import { FEEL, FEEL_PRESETS, FURS, HATS, QUESTS, RANKS } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const poke = (el, cls) => {
@@ -7,6 +7,8 @@ const poke = (el, cls) => {
   void el.offsetWidth; // restart the animation
   el.classList.add(cls);
 };
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /** All DOM lives here. Everything is written only when it changes. */
 export class UI {
@@ -24,6 +26,8 @@ export class UI {
     tap('btn-pet', cb.swap);
     tap('btn-hats', () => cb.panel('shop'));
     tap('btn-book', () => cb.panel('book'));
+    tap('btn-feel', () => cb.feelOpen());
+    this.buildFeel(cb);
     tap('btn-mute', cb.mute);
     tap('quest', cb.sayQuest);
     for (const p of document.querySelectorAll('.pick')) p.addEventListener('click', () => cb.start(p.dataset.pet));
@@ -67,6 +71,61 @@ export class UI {
       $('b-paw').firstElementChild.textContent = kind === 'cat' ? '🐾' : '🗯️';
     });
   }
+  /** ⚙️ sliders. The game keeps running behind them so every change can be felt right away. */
+  buildFeel(cb) {
+    const box = $('feel');
+    $('feel-close').addEventListener('click', () => cb.feelOpen(false));
+    this.sliders = {};
+    for (const [key, [icon, label, lo, hi]] of Object.entries(FEEL)) {
+      const row = document.createElement('div');
+      row.className = 'slide';
+      row.innerHTML = `<i>${icon}</i><label>${label}<input type="range" min="0" max="100" step="1" aria-label="${label}"></label>`;
+      const input = row.querySelector('input');
+      const track = row.querySelector('label');
+      const send = () => cb.feel({ [key]: lo + (hi - lo) * (input.value / 100) });
+      // Drag anywhere along the row, not just on the knob
+      const drag = (e) => {
+        const r = input.getBoundingClientRect();
+        input.value = clamp01((e.clientX - r.left - 15) / (r.width - 30)) * 100;
+        send();
+      };
+      track.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        track.setPointerCapture(e.pointerId);
+        drag(e);
+      }, { passive: false });
+      track.addEventListener('pointermove', (e) => track.hasPointerCapture(e.pointerId) && drag(e));
+      input.addEventListener('input', send);
+      input.addEventListener('keydown', (e) => e.stopPropagation());
+      this.sliders[key] = input;
+      $('feel-rows').append(row);
+    }
+    for (const [name, [icon, values]] of Object.entries(FEEL_PRESETS)) {
+      const b = document.createElement('button');
+      b.textContent = icon;
+      b.dataset.preset = name;
+      b.setAttribute('aria-label', name);
+      b.addEventListener('click', () => cb.feel(values));
+      $('feel-presets').append(b);
+    }
+    this.feelBox = box;
+  }
+  showFeel(on) {
+    this.feelBox.hidden = !on;
+    document.body.classList.toggle('feeling', on);
+  }
+  feel(f) {
+    for (const [key, input] of Object.entries(this.sliders)) {
+      const [, , lo, hi] = FEEL[key];
+      input.value = Math.round(((f[key] - lo) / (hi - lo)) * 100);
+      input.style.setProperty('--v', `${input.value}%`);
+    }
+    for (const b of $('feel-presets').children) {
+      const v = FEEL_PRESETS[b.dataset.preset][1];
+      b.classList.toggle('on', Object.keys(v).every((k) => Math.abs(v[k] - f[k]) < 0.02));
+    }
+  }
+
   muted(m) {
     $('btn-mute').textContent = m ? '🔇' : '🔊';
   }

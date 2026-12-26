@@ -32,6 +32,20 @@ export const PETS = {
   dog: { walk: 6.0, sprint: 10.0, swim: 5.8, swimDash: 8.6, jump: 8.6, gravity: 23, mass: 58, push: 12.5 },
 };
 
+// How the game handles: the ⚙️ sliders. key → [icon, label, lowest, highest], all multipliers except dist (metres)
+export const FEEL = {
+  run: ['🏃', 'Speed', 0.4, 1.2],
+  turn: ['🎮', 'Quick turns', 0.3, 1.2],
+  look: ['👆', 'Swipe to look', 0.15, 1.4],
+  follow: ['🎥', 'Camera follows', 0, 1.3],
+  dist: ['🔭', 'Zoom out', 3.4, 13],
+};
+export const FEEL_PRESETS = {
+  calm: ['🐢', { run: 0.6, turn: 0.5, look: 0.35, follow: 0.35, dist: 8.2 }],
+  normal: ['🐾', { run: 0.8, turn: 0.7, look: 0.55, follow: 0.55, dist: 7.2 }],
+  zippy: ['🚀', { run: 1, turn: 1, look: 1, follow: 1, dist: 6.4 }],
+};
+
 // type → [points, sound, popup emoji]
 export const MISCHIEF = {
   tip: [15, 'bump', '💥'],

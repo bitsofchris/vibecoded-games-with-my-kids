@@ -95,6 +95,11 @@ async function boot() {
     },
     swap: () => swapPet(),
     panel: (name) => setPanel(name),
+    feel: (values) => setFeel(values),
+    feelOpen: (on = document.getElementById('feel').hidden) => {
+      audio.play('ui_click');
+      ui.showFeel(on);
+    },
     mute: () => {
       audio.unlock();
       save.muted = !save.muted;
@@ -114,6 +119,13 @@ async function boot() {
   });
   ui.muted(save.muted);
   ui.stars(save.stars);
+  const feel = save.feel;
+  function setFeel(values) {
+    Object.assign(feel, values);
+    ui.feel(feel);
+    saveSoon(save);
+  }
+  ui.feel(feel);
 
   const input = new Input(canvas, {
     anyTap: () => audio.unlock(),
@@ -123,7 +135,7 @@ async function boot() {
         return;
       }
       audio.unlock();
-      if (code === 'Escape' && panel) return setPanel(null);
+      if (code === 'Escape') return panel ? setPanel(null) : ui.showFeel(false);
       if (code === 'KeyH') return setPanel(panel === 'shop' ? null : 'shop');
       if (code === 'KeyB') return setPanel(panel === 'book' ? null : 'book');
       if (code === 'KeyM') return document.getElementById('btn-mute').click();
@@ -350,6 +362,7 @@ async function boot() {
     if (player.car) hitWithCar(handle);
     world.applyImpulseToHandle(handle, impulse, point);
   });
+  player.feel = feel;
   player.buildRig('cat', save.fur.cat);
   player.buildRig('dog', save.fur.dog);
   player.setPet(save.pet);
@@ -522,6 +535,7 @@ async function boot() {
     if (screen !== 'play') return;
     panel = name;
     input.reset();
+    ui.showFeel(false);
     if (name || !document.getElementById('title').hidden) audio.play('ui_click');
     if (name === 'shop') {
       thumbs ??= hatPictures(renderer, player.hatGeo);
@@ -636,7 +650,9 @@ async function boot() {
   // ---------- simulation ----------
   let camYaw = 0.25;
   let camPitch = 0.3;
-  let camDist = 6.4;
+  let camDist = save.feel.dist;
+  let lookX = 0;
+  let lookY = 0;
   let manual = 0;
   let sprinting = false;
   let secondTick = 0;
@@ -750,19 +766,26 @@ async function boot() {
       camYaw = Math.atan2(camera.position.x - p.x, camera.position.z - p.z);
       return;
     }
-    camYaw -= input.lookX * 0.0062;
-    camPitch = clamp(camPitch + input.lookY * 0.0046, 0.08, 1.15);
     if (input.lookX || input.lookY) manual = 1.7;
+    lookX += input.lookX * feel.look;
+    lookY += input.lookY * feel.look;
+    // Glide to where the swipe asked for rather than jerking there
+    const glide = 1 - Math.exp(-20 * dt);
+    camYaw -= lookX * glide * 0.0062;
+    camPitch = clamp(camPitch + lookY * glide * 0.0046, 0.08, 1.15);
+    lookX -= lookX * glide;
+    lookY -= lookY * glide;
     input.lookX = input.lookY = 0;
-    camDist = clamp(camDist + input.zoom * 0.006, 3.4, 13);
+    if (input.zoom) setFeel({ dist: clamp(feel.dist + input.zoom * 0.006, 3.4, 13) });
     input.zoom = 0;
+    camDist += (feel.dist - camDist) * (1 - Math.exp(-10 * dt));
     manual = Math.max(0, manual - dt);
     const speed = player.speed;
     if (!input.looking && manual <= 0 && speed > 0.65 && !player.lift) {
       const d = Math.atan2(Math.sin(player.yaw + Math.PI - camYaw), Math.cos(player.yaw + Math.PI - camYaw));
       const steer = Math.abs(input.x) > 0.12;
       // Follow round behind the pet, but never whip round when it runs at the camera
-      if (player.car || steer || (input.y <= 0.15 && Math.abs(d) < 2.6)) camYaw += d * (1 - Math.exp(-(player.car ? 2.2 : steer ? 1.9 : 1.5) * clamp(speed / 6, 0.35, 1.3) * (input.y > 0.6 ? 0.25 : 1) * dt));
+      if (player.car || steer || (input.y <= 0.15 && Math.abs(d) < 2.6)) camYaw += d * (1 - Math.exp(-(player.car ? 2.2 : steer ? 1.9 : 1.5) * feel.follow * clamp(speed / 6, 0.35, 1.3) * (input.y > 0.6 ? 0.25 : 1) * dt));
     }
     want.set(p.x, p.y + 0.9 * s + (player.car ? -0.4 : 0), p.z);
     camTarget.lerp(want, 1 - Math.exp(-(player.flight ? 18 : 13) * dt));

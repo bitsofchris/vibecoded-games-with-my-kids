@@ -102,7 +102,8 @@ export class Input {
       const k = l > 1 ? 1 / l : 1;
       st.x = dx * k;
       st.y = dy * k;
-      st.full = l > 0.92;
+      // Running takes a deliberate push well past the rim, and doesn't flicker on and off there
+      st.full = l > (st.full ? 1.1 : 1.35);
       this.drawStick();
     };
     zone.addEventListener('pointerdown', (e) => {
@@ -113,8 +114,8 @@ export class Input {
       // The stick jumps under the thumb, wherever it lands
       const r = zone.getBoundingClientRect();
       const half = base.offsetWidth / 2;
-      st.cx = Math.max(r.left + half + 4, Math.min(r.right - half, e.clientX));
-      st.cy = Math.max(r.top + half, Math.min(r.bottom - half - 4, e.clientY));
+      st.cx = Math.max(r.left + half + 22, Math.min(r.right - half, e.clientX));
+      st.cy = Math.max(r.top + half, Math.min(r.bottom - half - 22, e.clientY));
       base.style.left = `${st.cx - r.left - half}px`;
       base.style.bottom = `${r.bottom - st.cy - half}px`;
       move(e);
@@ -162,7 +163,11 @@ export class Input {
     if (this.stick.id !== null) {
       x = this.stick.x;
       y = this.stick.y;
-      if (Math.hypot(x, y) < 0.14) x = y = 0;
+      // Small pushes tiptoe, so little corrections stay little
+      const l = Math.hypot(x, y);
+      const soft = l < 0.14 ? 0 : l ** 0.5;
+      x *= soft;
+      y *= soft;
       sprint = this.stick.full;
     }
     const pad = navigator.getGamepads?.()?.[0];

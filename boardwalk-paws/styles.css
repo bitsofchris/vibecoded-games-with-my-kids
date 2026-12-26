@@ -135,3 +135,26 @@ h1 span + span { color: #ffe14d; -webkit-text-stroke-color: #12a5a2; font-size: 
 .sticker.got { background: radial-gradient(#fff, #ffe27a); box-shadow: 0 0 0 4px #fff, 0 4px 9px rgba(0,0,0,.25); }
 .sticker:not(.got) span { filter: grayscale(1) opacity(.28); }
 .sticker.next { outline: 5px dashed #ff9f43; }
+
+/* ---- ⚙️ how it handles: sits over the game, which keeps running ---- */
+#feel { position: absolute; z-index: 1000; top: 66px; right: 12px; width: min(340px, calc(100vw - 24px)); max-height: calc(100% - 78px); display: flex; flex-direction: column; background: rgba(255,250,240,.94); border: 5px solid #fff; border-radius: 26px; padding: 10px 12px; box-shadow: 0 5px 0 rgba(74,44,26,.25); animation: pop .25s; }
+#feel[hidden] { display: none; }
+#feel-top { display: flex; justify-content: space-between; margin-bottom: 4px; flex: none; }
+#feel-presets { display: flex; gap: 8px; }
+#feel button { width: 52px; height: 48px; border-radius: 18px; font-size: 26px; line-height: 1; background: #e6f6ff; border: 4px solid transparent; }
+#feel button.on { border-color: #45c96b; background: #e3ffe2; }
+#feel #feel-close { border-radius: 50%; width: 48px; font-size: 20px; background: #ffe0dc; }
+.slide { display: flex; align-items: center; gap: 10px; }
+.slide i { font-style: normal; font-size: 26px; width: 34px; text-align: center; flex: none; }
+.slide label { flex: 1; min-height: 46px; font: 700 14px Varela, system-ui, sans-serif; touch-action: none; cursor: pointer; padding-top: 3px; }
+.slide input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: none; pointer-events: none; }
+.slide input::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #3fc7f4 var(--v, 50%), #dfe7ea 0); }
+.slide input::-moz-range-track { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #3fc7f4 var(--v, 50%), #dfe7ea 0); }
+.slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -9px; border-radius: 50%; background: #fff; border: 5px solid #ff9f43; box-shadow: 0 2px 4px rgba(0,0,0,.25); }
+.slide input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 5px solid #ff9f43; }
+body.feeling #quest, body.feeling #combo { visibility: hidden; }
+#btn-mute { margin-left: auto; margin-right: 8px; }
+@media (max-height: 460px) and (min-width: 640px) {
+  #feel { z-index: 1001; top: 6px; right: auto; left: 50%; margin-left: -215px; width: 430px; max-height: calc(100% - 12px); padding: 6px 10px; }
+  #feel-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; padding: 0; }
+}

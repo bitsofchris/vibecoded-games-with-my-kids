@@ -37,6 +37,8 @@ export class Player {
     swimPhase = 0;
     walkBlend = 0;
     sprintBlend = 0;
+    /** How it handles (the ⚙️ sliders) */
+    feel = { run: 1, turn: 1 };
     swimBlend = 0;
     airBlend = 0;
     turnTilt = 0;
@@ -270,9 +272,10 @@ export class Player {
 
         if (this.car) this.steerCar(dt, dirX, dirZ, len, input.sprint);
         else {
-            const max = (this.swimming ? (input.sprint ? spec.swimDash : spec.swim) : input.sprint ? spec.sprint : spec.walk) * this.boost * big;
+            const max = (this.swimming ? (input.sprint ? spec.swimDash : spec.swim) : input.sprint ? spec.sprint : spec.walk) * this.boost * big * this.feel.run;
             if (this.pounceTimer <= 0.05) {
-                const k = 1 - Math.exp(-(this.swimming ? 7.5 : this.grounded ? 14.5 : 6.8) * dt);
+                // Stopping is always crisp, only speeding up and turning get gentler
+                const k = 1 - Math.exp(-(this.swimming ? 7.5 : this.grounded ? 14.5 : 6.8) * (len > 0.08 ? this.feel.turn : 1) * dt);
                 this.vx += (dirX * max - this.vx) * k;
                 this.vz += (dirZ * max - this.vz) * k;
             }
@@ -399,7 +402,7 @@ export class Player {
             let tilt = 0;
             if (len > 0.08) {
                 const diff = wrap(Math.atan2(input.x, input.z) - this.yaw);
-                this.yaw += diff * (1 - Math.exp(-(this.swimming ? 8.5 : 14) * dt));
+                this.yaw += diff * (1 - Math.exp(-(this.swimming ? 8.5 : 14) * this.feel.turn * dt));
                 tilt = THREE.MathUtils.clamp(diff * 0.22, -0.22, 0.22) * Math.min(1, hs / 4);
             }
             this.turnTilt += (tilt - this.turnTilt) * (1 - Math.exp(-10 * dt));
@@ -413,10 +416,10 @@ export class Player {
         let goal = 0;
         if (len > 0.08) {
             const diff = wrap(Math.atan2(dx, dz) - this.yaw);
-            const turn = THREE.MathUtils.clamp(diff * 5, -3.1, 3.1) * Math.min(1, 0.35 + Math.abs(cur) / 7);
+            const turn = THREE.MathUtils.clamp(diff * 5, -3.1, 3.1) * (0.4 + 0.6 * this.feel.turn) * Math.min(1, 0.35 + Math.abs(cur) / 7);
             this.yaw += turn * dt;
             this.turnTilt += (THREE.MathUtils.clamp(-turn * 0.05, -0.14, 0.14) - this.turnTilt) * (1 - Math.exp(-6 * dt));
-            goal = (sprint ? 21 : 15) * Math.min(1, len) * (Math.abs(diff) > 2 ? 0.45 : 1) * this.boost;
+            goal = (sprint ? 21 : 15) * Math.min(1, len) * (Math.abs(diff) > 2 ? 0.45 : 1) * this.boost * this.feel.run;
         }
         else this.turnTilt *= Math.exp(-6 * dt);
         const v = cur + (goal - cur) * (1 - Math.exp(-(goal > cur ? 1.9 : 3.2) * dt));

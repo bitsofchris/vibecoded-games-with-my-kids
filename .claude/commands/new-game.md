@@ -124,6 +124,7 @@ Pushing to `main` IS the deploy — GitHub Pages serves the repo root at
 https://sophiaethan.com. No build step, no workflow.
 
 ```bash
+python3 tools/build-offline.py   # so the game can be saved for offline play
 git add -A && git commit -m "Add <Game Title>" && git push origin main
 gh api repos/bitsofchris/vibecoded-games-with-my-kids/pages/builds/latest   # expect "status": "built"
 curl -sI https://sophiaethan.com/<slug>/ | head -1                          # expect 200

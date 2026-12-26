@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Arcade</title>
+<link rel="manifest" href="site.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#0A0A12">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%95%B9%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Outfit:wght@300;400;600;800&display=swap');
@@ -391,6 +394,36 @@
     .header { padding: 40px 16px 30px; }
   }
 
+  /* ── PLAY OFFLINE ── */
+  .offline-btn {
+    margin-top: 22px; min-height: 48px; padding: 0 24px; border-radius: 24px; cursor: pointer;
+    font: 600 1rem 'Outfit', sans-serif; color: var(--neon-yellow); background: rgba(255,225,77,0.08); border: 2px solid rgba(255,225,77,0.5);
+    touch-action: manipulation;
+  }
+  .game-card.is-saved .card-thumb::after {
+    content: '✈️'; position: absolute; top: 10px; right: 10px; font-size: 20px; width: 36px; height: 36px; border-radius: 50%;
+    display: grid; place-items: center; background: rgba(0,0,0,0.45);
+  }
+  body.no-net .game-card:not(.is-saved) { opacity: 0.3; filter: grayscale(1); }
+  #offline {
+    margin: auto; width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 22px; border-radius: 22px; overflow-y: auto;
+    background: var(--card-bg); color: #E8E8F0; border: 2px solid rgba(255,225,77,0.5); font-family: 'Outfit', sans-serif;
+  }
+  #offline::backdrop { background: rgba(0,0,0,0.7); }
+  #offline h2 { font-size: 1.5rem; margin-bottom: 8px; }
+  #offline p { color: #A9A9C6; line-height: 1.45; margin-bottom: 12px; }
+  #offline button { font: 600 0.95rem 'Outfit', sans-serif; min-height: 44px; border: 0; border-radius: 22px; padding: 0 16px; cursor: pointer; color: #111; background: var(--neon-yellow); touch-action: manipulation; }
+  #offline button:disabled { opacity: 0.6; cursor: default; }
+  #offline .off-close { position: absolute; top: 14px; right: 14px; width: 44px; padding: 0; background: rgba(255,255,255,0.1); color: #fff; }
+  #offline-all { width: 100%; min-height: 54px !important; margin-bottom: 14px; }
+  #offline-ios { background: rgba(0,240,255,0.08); border: 1px solid rgba(0,240,255,0.35); border-radius: 14px; padding: 12px 14px; }
+  #offline-ios b { color: #fff; }
+  #offline-note { color: #FF8FA8 !important; margin: 0 !important; }
+  .off-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--card-border); }
+  .off-row i { font-style: normal; font-size: 1.4rem; width: 58px; text-align: center; white-space: nowrap; }
+  .off-row span { flex: 1; font-weight: 600; }
+  .off-row button { min-width: 104px; background: rgba(255,255,255,0.1) !important; color: #fff !important; }
+
 </style>
 </head>
 <body>
@@ -406,6 +439,7 @@
     <span class="logo-icon">🕹️</span><span class="arcade-text">ARCADE</span>
   </div>
   <p class="tagline">Browser games created by<br><span class="name-sophia">Sophia</span> & <span class="name-ethan">Ethan</span></p>
+  <button id="offline-btn" class="offline-btn" hidden>✈️ Play offline</button>
 
 </header>
 
@@ -721,10 +755,22 @@
 
 </main>
 
+<!-- PLAY OFFLINE -->
+<dialog id="offline">
+  <button class="off-close" aria-label="Close">✕</button>
+  <h2>✈️ Play offline</h2>
+  <p>Save games on this device, then play them with no internet.</p>
+  <p id="offline-ios" hidden><b>On an iPad or iPhone, do this first:</b> in Safari tap Share, then <b>Add to Home Screen</b>. Open the arcade from its new icon and save the games in there, so they stay put for the whole trip.</p>
+  <button id="offline-all" disabled>Loading…</button>
+  <p id="offline-note"></p>
+  <div id="offline-rows"></div>
+</dialog>
+
 <!-- FOOTER -->
 <footer class="footer">
   Made with 🤖 + ❤️ — all games run in your browser, no installs needed
 </footer>
 
+<script src="offline.js"></script>
 </body>
 </html>

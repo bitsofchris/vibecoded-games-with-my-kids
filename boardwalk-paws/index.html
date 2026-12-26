@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Be a naughty cat or dog on a sunny boardwalk! Lick, throw, drive, blast off and dance.">
+<title>Boardwalk Paws</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐾</text></svg>">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+    "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+  }
+}
+</script>
+</head>
+<body>
+<a href="../" id="home" style="position:fixed;top:12px;left:12px;z-index:1000;text-decoration:none;font-size:28px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;touch-action:manipulation;" aria-label="Back to Arcade">🏠</a>
+
+<canvas id="game"></canvas>
+<div id="flash"></div>
+<div id="popups"></div>
+
+<div id="hud" hidden>
+  <div id="stars" class="pill"><span>⭐</span><b id="star-count">0</b></div>
+  <div id="menu">
+    <button id="btn-pet" class="round" aria-label="Swap pet">🐶</button>
+    <button id="btn-hats" class="round" aria-label="Hats">👒</button>
+    <button id="btn-book" class="round" aria-label="Sticker book">📖</button>
+    <button id="btn-mute" class="round" aria-label="Sound">🔊</button>
+  </div>
+  <button id="quest" aria-label="Quest">
+    <span id="quest-icon"></span>
+    <span id="quest-body"><b id="quest-text"></b><span id="quest-dots"></span></span>
+    <span id="quest-say">🔈</span>
+  </button>
+  <div id="combo"></div>
+  <div id="rank"><span id="rank-icon">🐾</span><div id="rank-bar"><i></i></div></div>
+  <div id="timers"></div>
+
+  <div id="stick-zone"><div id="stick"><i></i></div></div>
+  <div id="pad">
+    <button id="b-special" class="act special" hidden><span></span><kbd>F</kbd></button>
+    <button id="b-zoom" class="act zoom" aria-label="Zoomies"><span>⚡</span><kbd>Z</kbd></button>
+    <button id="b-lick" class="act lick" aria-label="Lick and throw"><span>👅</span><kbd>E</kbd></button>
+    <button id="b-paw" class="act paw" aria-label="Pounce"><span>🐾</span><kbd>Click</kbd></button>
+    <button id="b-jump" class="act jump" aria-label="Jump"><span>⬆️</span><kbd>Space</kbd></button>
+  </div>
+</div>
+
+<div id="banner"></div>
+
+<div id="title">
+  <h1><span>Boardwalk</span><span>Paws</span></h1>
+  <div id="picks">
+    <button class="pick cat" data-pet="cat"><i>🐱</i><b>PLAY</b></button>
+    <button class="pick dog" data-pet="dog"><i>🐶</i><b>PLAY</b></button>
+  </div>
+  <div id="loading"><i></i></div>
+</div>
+
+<div id="shop" class="panel" hidden>
+  <div class="sheet">
+    <button class="close" aria-label="Close">✖️</button>
+    <h2>👒 <span class="pill"><span>⭐</span><b id="shop-stars">0</b></span></h2>
+    <div class="scroll"><div id="hat-grid" class="grid"></div><h3>🎨</h3><div id="fur-grid" class="grid"></div></div>
+  </div>
+</div>
+
+<div id="book" class="panel" hidden>
+  <div class="sheet">
+    <button class="close" aria-label="Close">✖️</button>
+    <h2>📖 <span id="book-count"></span></h2>
+    <div class="scroll"><div id="book-grid" class="grid"></div></div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

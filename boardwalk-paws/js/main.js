@@ -12,6 +12,7 @@ import { buildSky, HORIZON } from './sky.js';
 import { Tongue, Toys } from './toys.js';
 import { UI } from './ui.js';
 import { BoardwalkWorld } from './world.js';
+import { burrowFloorY } from './world_expansion.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
@@ -660,6 +661,43 @@ async function boot() {
   const water = world.getWaterQuery();
   const move = { x: 0, z: 0, sprint: false, jump: false };
 
+  // Nobody stays wedged under a ramp: remember open ground, and hop back there if pushing gets us nowhere
+  const openSpot = V(0, 0.62, 2.2);
+  const pushFrom = V(0, 0, 0);
+  let pushing = 0;
+  let spotTick = 0;
+  const upRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+  function headroom(far) {
+    Object.assign(upRay.origin, { x: player.pos.x, y: player.pos.y + 0.3, z: player.pos.z });
+    return physics.castRay(upRay, far, true, fixedOnly, undefined, player.collider)?.timeOfImpact ?? far;
+  }
+  function freeIfWedged(playing) {
+    const p = player.pos;
+    if (!playing || player.car || player.flight || player.lift || Math.hypot(move.x, move.z) < 0.4) {
+      pushing = 0;
+      return;
+    }
+    if (pushing === 0 || p.distanceTo(pushFrom) > 0.6) {
+      pushing = 0;
+      pushFrom.copy(p);
+      spotTick += DT;
+      if (spotTick > 0.5 && player.grounded && !player.swimming && player.speed > 2) {
+        spotTick = 0;
+        if (headroom(8) === 8) openSpot.copy(p);
+      }
+    }
+    pushing += DT;
+    if (pushing < 1.6) return;
+    pushing = 0;
+    if (headroom(8) > 1.7 * player.size) return; // just leaning on a wall
+    world.fx.dust(p, 14, 1.6);
+    player.teleport(openSpot.x, openSpot.y + 0.3, openSpot.z);
+    player.launch(6);
+    world.fx.ring(p.x, p.y, p.z, 0.3, 2.4, 0.4, 0xffffff, 0.8);
+    audio.play('jump', { rate: 0.8 });
+    game.freed++;
+  }
+
   function step() {
     const playing = screen === 'play' && !panel;
     const cy = Math.cos(camYaw);
@@ -678,6 +716,7 @@ async function boot() {
       const up = world.checkBouncePads(p);
       if (up !== null) player.launch(up * (player.size > 1.5 ? 1.15 : 1));
     }
+    freeIfWedged(playing);
     if (r.enteredWater) {
       audio.play('splash');
       world.spawnWaterSplash(p, r.splash);
@@ -752,6 +791,44 @@ async function boot() {
   const notThin = (c) => !world.thinColliders.has(c.handle);
   let camLen = 6;
   let gaze = 0;
+  // Smart boom: when something is in the way, tilt over (or in caves swing round) to a clearer view
+  let tilt = 0;
+  let tiltGoal = 0;
+  let swing = 0;
+  let peek = 0;
+  let snug = 0; // 0..1: caves bring the camera in a little
+  const TILTS = [0, 0.2, 0.42, 0.65, -0.16];
+  const SWINGS = [0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4];
+  const fixedOnly = RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC;
+  const aim = (yaw, pitch) => dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  /** How far back from the pet the camera can sit in this direction. */
+  function reach(yaw, pitch, len) {
+    aim(yaw, pitch);
+    Object.assign(ray.origin, { x: camTarget.x, y: camTarget.y, z: camTarget.z });
+    Object.assign(ray.dir, { x: dir.x, y: dir.y, z: dir.z });
+    const hit = physics.castRay(ray, len, true, fixedOnly, undefined, player.collider, undefined, notThin);
+    return hit && hit.timeOfImpact > 0.35 ? Math.max(0.6, hit.timeOfImpact - 0.32) : len;
+  }
+  const tiltBy = (pitch, t) => clamp(pitch + t, 0.05, 1.25);
+  function findView(pitch, len) {
+    let best = -9;
+    for (const t of TILTS) {
+      const score = reach(camYaw, tiltBy(pitch, t), len) / len - Math.abs(t) * 0.35 + (t === tiltGoal ? 0.1 : 0);
+      if (score > best) {
+        best = score;
+        tiltGoal = t;
+      }
+    }
+    swing = 0;
+    if (best > 0.4 || !world.expansion.inCave || manual > 0 || input.looking) return;
+    for (const a of SWINGS) {
+      const score = reach(camYaw + a, tiltBy(pitch, 0), len) / len - Math.abs(a) * 0.12;
+      if (score > best + 0.1) {
+        best = score;
+        swing = a;
+      }
+    }
+  }
   let titleT = 0.4;
   function updateCamera(dt) {
     const p = player.group.position;
@@ -790,21 +867,32 @@ async function boot() {
     want.set(p.x, p.y + 0.9 * s + (player.car ? -0.4 : 0), p.z);
     camTarget.lerp(want, 1 - Math.exp(-(player.flight ? 18 : 13) * dt));
     const portrait = camera.aspect < 0.8 ? 1.15 : 1;
-    const len = camDist * portrait * (0.45 + s * 0.55) * (player.car ? 1.5 : player.flight ? 1.7 : 1);
+    snug += ((world.expansion.inCave ? 1 : 0) - snug) * (1 - Math.exp(-3 * dt));
+    const len = THREE.MathUtils.lerp(camDist, Math.min(camDist, 5.6), snug) * portrait * (0.45 + s * 0.55) * (player.car ? 1.5 : player.flight ? 1.7 : 1);
     const pitch = player.flight ? Math.max(camPitch, 0.4) : THREE.MathUtils.lerp(camPitch, 0.06, gaze);
-    dir.set(Math.sin(camYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(camYaw) * Math.cos(pitch));
     let safe = len;
-    if (!player.flight) {
-      Object.assign(ray.origin, { x: camTarget.x, y: camTarget.y, z: camTarget.z });
-      Object.assign(ray.dir, { x: dir.x, y: dir.y, z: dir.z });
-      const hit = physics.castRay(ray, len, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, player.collider, undefined, notThin);
-      if (hit && hit.timeOfImpact > 0.35) safe = Math.max(0.6, hit.timeOfImpact - 0.32);
+    if (player.flight) {
+      tilt = tiltGoal = swing = 0;
+      aim(camYaw, pitch);
+    } else {
+      peek -= dt;
+      if (peek <= 0) {
+        peek = 0.12;
+        findView(pitch, len);
+      }
+      tilt += (tiltGoal - tilt) * (1 - Math.exp(-6 * dt));
+      const turn = swing * (1 - Math.exp(-2.5 * dt));
+      camYaw += turn;
+      swing -= turn;
+      safe = reach(camYaw, tiltBy(pitch, tilt), len);
     }
     // Pull in fast, ease back out
     camLen += (safe - camLen) * (1 - Math.exp(-(safe < camLen ? 22 : 4) * dt));
     camera.position.copy(camTarget).addScaledVector(dir, camLen);
-    const floor = world.getSeabedY(camera.position.x, camera.position.z);
-    camera.position.y = Math.max(camera.position.y, Math.max(floor, world.expansion.caveLight.intensity > 1 ? -9 : -0.1) + 0.3);
+    // Stay above the ground: the burrow's own floor when we are down in it, else the sand
+    const c = camera.position;
+    const floor = burrowFloorY(c.x, c.y, c.z) ?? Math.max(world.getSeabedY(c.x, c.z), -0.1);
+    c.y = Math.max(c.y, floor + 0.3);
     shake = Math.max(0, shake - dt * 1.6);
     if (shake > 0) {
       const a = shake * shake * 0.9;
@@ -945,6 +1033,7 @@ async function boot() {
   const game = (window.game = {
     paused: false,
     lowered: false,
+    freed: 0,
     THREE, scene, camera, renderer, world, player, toys, tongue, input, save, ui, physics, stats, audio,
     act, emit, setPanel,
     get screen() { return screen; },

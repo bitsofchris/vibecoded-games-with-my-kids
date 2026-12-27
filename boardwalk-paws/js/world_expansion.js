@@ -18,11 +18,20 @@ function distToSegment2D(px, pz, ax, az, bx, bz) {
     const t = clamp01(((px - ax) * dx + (pz - az) * dz) / lenSq);
     return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
 }
+// The Dune Burrow: an open-topped sloping trench (ramp wall to wall) into a chamber.
+// The hole matches the 3 m terrain grid exactly, so no sand pokes over the ramp.
+const BURROW = { x: -122, half: 3, south: -73, mouth: -88, north: -102, rim: 1.6, floor: -4.2, rampEnd: -85.8 };
 export function isBurrowHoleOpening(x, z) {
-    if (Math.hypot(x + 122, z + 78) < 4.7)
-        return true;
-    // Keep the south ramp exit corridor completely clear of stray terrain triangles
-    return Math.abs(x + 122) < 3.4 && z >= -82.5 && z <= -73.0;
+    return x > -126 && x < -117 && z > BURROW.mouth && z < BURROW.south;
+}
+/** Height of the burrow's own ground when (x, y, z) is down inside it, else null. */
+export function burrowFloorY(x, y, z) {
+    const b = BURROW;
+    if (z > b.south || z < b.north || Math.abs(x - b.x) > (z > b.mouth ? b.half : 10))
+        return null;
+    const t = clamp01((z - b.rampEnd) / (b.south - b.rampEnd));
+    const ground = b.floor + t * (b.rim - b.floor);
+    return y < b.rim + (z > b.mouth ? 0.4 : -1.4) ? ground : null;
 }
 export function hasExpandedWaterAt(x, z) {
     // Palm Oasis lagoon in the West Dunes
@@ -69,8 +78,8 @@ export function getExpandedTerrainY(x, z) {
         const lhBlend = 1 - smoothstep(14, 28, distLH);
         westH = THREE.MathUtils.lerp(westH, 2.6, lhBlend);
         // Flatten Dune Burrow Rim around (-122, -78) to y = 1.6
-        const distBurrow = Math.hypot(x + 122, z + 78);
-        const burrowRimBlend = 1 - smoothstep(7, 15, distBurrow);
+        const distBurrow = Math.hypot(x + 122, z + 80.5);
+        const burrowRimBlend = 1 - smoothstep(12, 20, distBurrow);
         westH = THREE.MathUtils.lerp(westH, 1.6, burrowRimBlend);
         // Sculpt Palm Oasis basin around (-135, -135): beach rim y = 0.15, pool bowl y = -1.15
         const distOasis = Math.hypot(x + 135, z + 135);
@@ -170,6 +179,7 @@ export class WorldExpansion {
     trucks = [];
     pedestals = [];
     caveLight;
+    inCave = false;
     constructor(host) {
         this.host = host;
     }
@@ -862,26 +872,22 @@ export class WorldExpansion {
             emissiveIntensity: 1.5,
             roughness: 0.2,
         });
-        // Open U-shaped burrow collar around West/North/East rim, leaving the South ramp exit wide open
-        const rimRadius = 4.8;
-        const rimGap = Math.PI * 0.58; // ~104° wide open south entrance/exit (>7.5m gap for 5.2m ramp)
-        const rimGeo = new THREE.TorusGeometry(rimRadius, 0.44, 10, 24, Math.PI * 2 - rimGap);
-        rimGeo.rotateX(Math.PI / 2);
-        const rimRing = new THREE.Mesh(rimGeo, timberMat);
-        rimRing.rotation.y = -Math.PI / 2 - rimGap * 0.5;
-        rimRing.position.set(cx, rimY + 0.12, holeZ);
-        rimRing.castShadow = true;
-        this.host.scene.add(rimRing);
-        // Decorative timber end-cap bollards framing the open south ramp entrance (outside ramp width)
-        const endPostAngle = Math.PI * 0.5 - rimGap * 0.5;
+        // Timber logs along both sides and over the mouth, with a post at each front corner
         for (const side of [-1, 1]) {
-            const px = cx + side * Math.cos(endPostAngle) * rimRadius;
-            const pz = holeZ + Math.sin(endPostAngle) * rimRadius;
-            const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.05, 10), timberMat);
-            bollard.position.set(px, rimY + 0.35, pz);
+            const log = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 15.4, 10).rotateX(Math.PI / 2), timberMat);
+            log.position.set(cx + side * 3.3, rimY + 0.14, -80.5);
+            log.castShadow = true;
+            const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.44, 1.5, 10), timberMat);
+            bollard.position.set(cx + side * 3.4, rimY + 0.5, -72.8);
             bollard.castShadow = true;
-            this.host.scene.add(bollard);
+            const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), lanternMat);
+            lamp.position.set(cx + side * 3.4, rimY + 1.45, -72.8);
+            this.host.scene.add(log, bollard, lamp);
         }
+        const lintel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 7.4, 10).rotateZ(Math.PI / 2), timberMat);
+        lintel.position.set(cx, rimY + 0.14, -88.1);
+        lintel.castShadow = true;
+        this.host.scene.add(lintel);
         const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.8, 8), timberMat);
         signPost.position.set(cx + 4.8, rimY + 1.2, holeZ + 2.5);
         this.host.scene.add(signPost);
@@ -898,7 +904,7 @@ export class WorldExpansion {
         const rampRotX = -slopeAngle;
         const midY = (rimY + floorY) * 0.5 - 0.15;
         const midZ = -79.3;
-        const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.3, slopeLen), deckMat);
+        const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, slopeLen), deckMat);
         rampMesh.position.set(cx, midY, midZ);
         rampMesh.rotation.x = rampRotX;
         rampMesh.receiveShadow = true;
@@ -907,17 +913,46 @@ export class WorldExpansion {
         const rampRb = this.host.world.createRigidBody(this.host.RAPIER.RigidBodyDesc.fixed().setTranslation(cx, midY, midZ));
         const rampQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(rampRotX, 0, 0));
         rampRb.setRotation({ x: rampQ.x, y: rampQ.y, z: rampQ.z, w: rampQ.w }, true);
-        this.host.world.createCollider(this.host.RAPIER.ColliderDesc.cuboid(2.6, 0.15, slopeLen * 0.5).setFriction(0.8), rampRb);
+        this.host.world.createCollider(this.host.RAPIER.ColliderDesc.cuboid(3, 0.15, slopeLen * 0.5).setFriction(0.8), rampRb);
         // Flush wooden landing threshold bridging the top of the ramp smoothly onto the sandy dune surface
         const landingDepth = 2.6;
         const landingZ = -71.7;
-        const landingMesh = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.24, landingDepth), deckMat);
+        const landingMesh = new THREE.Mesh(new THREE.BoxGeometry(6, 0.24, landingDepth), deckMat);
         landingMesh.position.set(cx, rimY - 0.1, landingZ);
         landingMesh.receiveShadow = true;
         landingMesh.castShadow = true;
         this.host.scene.add(landingMesh);
-        this.host.addStaticBox(cx, rimY - 0.1, landingZ, 2.8, 0.12, landingDepth * 0.5);
-        // Subterranean Burrow Chamber (x: [-132, -112], z: [-102, -73], floor top = -4.2, ceiling = +0.4)
+        this.host.addStaticBox(cx, rimY - 0.1, landingZ, 3, 0.12, landingDepth * 0.5);
+        // Solid earth either side of the ramp: wall to wall, so nobody can get beneath it
+        const sandMat = new THREE.MeshStandardMaterial({ color: 0xf0d59b, roughness: 0.95 });
+        for (const side of [-1, 1]) {
+            const bank = new THREE.Mesh(new THREE.BoxGeometry(8, 5.8, 15), earthMat);
+            bank.position.set(cx + side * 7, -1.45, -80.5);
+            bank.receiveShadow = true;
+            const top = new THREE.Mesh(new THREE.BoxGeometry(8, 0.12, 15), sandMat);
+            top.position.set(cx + side * 7, rimY - 0.08, -80.5);
+            top.receiveShadow = true;
+            this.host.scene.add(bank, top);
+            this.host.addStaticBox(cx + side * 7, -1.34, -80.5, 4, 2.88, 7.5);
+            // Lanterns light the way up
+            for (const lz of [-77, -82, -87]) {
+                const lan = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), lanternMat);
+                lan.position.set(cx + side * 2.95, burrowFloorY(cx, 0, lz) + 1.9, lz);
+                this.host.scene.add(lan);
+            }
+        }
+        // Glowing arrows on the planks point the way out
+        const arrowMat = new THREE.MeshStandardMaterial({ color: 0xfff27a, emissive: 0xffd21f, emissiveIntensity: 1.2, roughness: 0.4 });
+        for (let i = -2; i <= 2; i++) {
+            for (const side of [-1, 1]) {
+                const arm = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.05, 0.28), arrowMat);
+                const at = new THREE.Vector3(side * 0.4, 0.18, i * 2.5).applyAxisAngle(new THREE.Vector3(1, 0, 0), rampRotX);
+                arm.position.set(cx + at.x, midY + at.y, midZ + at.z);
+                arm.rotation.set(rampRotX, side * 0.75, 0);
+                this.host.scene.add(arm);
+            }
+        }
+        // Subterranean Burrow Chamber (x: [-132, -112], z: [-102, -88], floor top = -4.2, ceiling = +0.4)
         const chFloor = new THREE.Mesh(new THREE.BoxGeometry(22, 0.6, 30), earthMat);
         chFloor.position.set(cx, floorY - 0.3, -87.5);
         chFloor.receiveShadow = true;
@@ -927,43 +962,33 @@ export class WorldExpansion {
         this.host.addStaticBox(cx - 10.6, -1.45, -87.5, 0.6, 3.0, 15);
         this.host.addStaticBox(cx + 10.6, -1.45, -87.5, 0.6, 3.0, 15);
         this.host.addStaticBox(cx, -1.45, -102.6, 11, 3.0, 0.6);
-        // South wall split around the ramp exit so walls reach the sand cleanly without blocking the ramp
-        this.host.addStaticBox(cx, -1.8, -72.6, 2.7, 2.6, 0.6);
-        this.host.addStaticBox(cx - 6.8, -1.45, -72.6, 4.2, 3.0, 0.6);
-        this.host.addStaticBox(cx + 6.8, -1.45, -72.6, 4.2, 3.0, 0.6);
         const wallW = new THREE.Mesh(new THREE.BoxGeometry(1.0, 6.0, 30), earthMat);
         wallW.position.set(cx - 10.5, -1.45, -87.5);
         const wallE = wallW.clone();
         wallE.position.set(cx + 10.5, -1.45, -87.5);
         const wallN = new THREE.Mesh(new THREE.BoxGeometry(22, 6.0, 1.0), earthMat);
         wallN.position.set(cx, -1.45, -102.5);
-        const wallSCenter = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.2, 1.0), earthMat);
-        wallSCenter.position.set(cx, -1.8, -72.5);
-        const wallSL = new THREE.Mesh(new THREE.BoxGeometry(8.4, 6.0, 1.0), earthMat);
-        wallSL.position.set(cx - 6.8, -1.45, -72.5);
-        const wallSR = wallSL.clone();
-        wallSR.position.set(cx + 6.8, -1.45, -72.5);
-        this.host.scene.add(wallW, wallE, wallN, wallSCenter, wallSL, wallSR);
-        // Ceiling over the deep chamber north of the shaft opening (z: [-103, -83])
-        const ceil = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 20), earthMat);
-        ceil.position.set(cx, 0.5, -93);
+        this.host.scene.add(wallW, wallE, wallN);
+        // Ceiling over the deep chamber north of the open trench (z: [-103, -88])
+        const ceil = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 15), earthMat);
+        ceil.position.set(cx, 0.5, -95.5);
         this.host.scene.add(ceil);
-        this.host.addStaticBox(cx, 0.5, -93, 11, 0.4, 10);
+        this.host.addStaticBox(cx, 0.5, -95.5, 11, 0.4, 7.5);
         // Timber beams & glowing underground lanterns!
-        for (const bz of [-86, -92, -98]) {
-            for (const bx of [cx - 8.5, cx + 8.5]) {
+        for (const bz of [-89, -94, -99]) {
+            for (const bx of [cx - 9.8, cx + 9.8]) {
                 const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.6, 0.45), timberMat);
                 post.position.set(bx, floorY + 2.3, bz);
                 this.host.scene.add(post);
             }
-            const beam = new THREE.Mesh(new THREE.BoxGeometry(18, 0.45, 0.45), timberMat);
+            const beam = new THREE.Mesh(new THREE.BoxGeometry(20, 0.45, 0.45), timberMat);
             beam.position.set(cx, floorY + 4.4, bz);
             this.host.scene.add(beam);
             const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), lanternMat);
-            lantern.position.set(cx + (bz === -92 ? 4.5 : -4.5), floorY + 3.8, bz);
+            lantern.position.set(cx + (bz === -94 ? 4.5 : -4.5), floorY + 3.8, bz);
             this.host.scene.add(lantern);
         }
-        this.host.addLight(cx, floorY + 3.4, -93, 0xffcb77, 8.5, 26);
+        this.host.addLight(cx, floorY + 3.4, -93, 0xffcb77, 11, 28);
         // Burrow Props, Crates, Tokens & Hidden Outfit #1: Cozy Beanie!
         this.host.spawnCrate(cx - 5.5, floorY + 0.45, -95);
         this.host.spawnCrate(cx + 5.8, floorY + 0.45, -91);
@@ -1532,6 +1557,7 @@ export class WorldExpansion {
             zone === 'Cliffside Sea Cave' ||
             zone === "Smuggler's Tunnel" ||
             zone === 'Crystal Cavern';
+        this.inCave = inCave;
         const targetInt = inCave ? 9 : 0;
         this.caveLight.intensity += (targetInt - this.caveLight.intensity) * (1 - Math.exp(-8 * dt));
         this.caveLight.position.set(playerPos.x, playerPos.y + 1.8, playerPos.z);

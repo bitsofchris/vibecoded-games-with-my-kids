@@ -36,8 +36,8 @@
 "boardwalk-paws": {
 "title": "Boardwalk Paws",
 "icon": "🐱🐶",
-"version": "c4b5a6ed43",
-"bytes": 8084448,
+"version": "652234a09c",
+"bytes": 8089163,
 "files": {
 "./boardwalk-paws/assets/audio/bark.wav": "212e8539d2",
 "./boardwalk-paws/assets/audio/bell.wav": "404eab8429",
@@ -100,14 +100,14 @@
 "./boardwalk-paws/js/config.js": "bb81299c0c",
 "./boardwalk-paws/js/fx.js": "53f1c40906",
 "./boardwalk-paws/js/input.js": "389b2f5869",
-"./boardwalk-paws/js/main.js": "ebb797d718",
+"./boardwalk-paws/js/main.js": "b8b386695e",
 "./boardwalk-paws/js/player.js": "af11cff39e",
 "./boardwalk-paws/js/save.js": "2268d8090a",
 "./boardwalk-paws/js/sky.js": "fba076a969",
 "./boardwalk-paws/js/toys.js": "279ac3c97d",
 "./boardwalk-paws/js/ui.js": "afc5f37965",
 "./boardwalk-paws/js/world.js": "b342dd2282",
-"./boardwalk-paws/js/world_expansion.js": "9b4954d863",
+"./boardwalk-paws/js/world_expansion.js": "285af85439",
 "./boardwalk-paws/styles.css": "40dda1a949"
 },
 "libs": [

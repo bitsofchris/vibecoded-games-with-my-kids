@@ -1,0 +1,1161 @@
+// Units, prices, calls and rules, shared by the page and the playtest bot.
+const rng = (s) => () => {
+  s = (s + 0x6d2b79f5) | 0;
+  let t = Math.imul(s ^ (s >>> 15), 1 | s);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+// type: 0 timber cottage, 1 brick house, 2 shop, 3 tall flats, 4 barn, 5 shed
+const KIND = {
+  0: { name: 'Cottage', pay: 60, w: 7, d: 6 },
+  1: { name: 'Brick house', pay: 90, w: 8.5, d: 6.5 },
+  2: { name: 'Shop', pay: 80, w: 8, d: 6 },
+  3: { name: 'Flats', pay: 140, w: 8, d: 8 },
+  4: { name: 'Barn', pay: 70, w: 8, d: 7.5 },
+  5: { name: 'Shed', pay: 30, w: 4, d: 3.6 },
+};
+self.KIND = KIND;
+// every kind of unit; each number list is level 1, 2, 3; open = the chapter that brings it to the shop
+self.UNITS = {
+  crew: {
+    name: 'Hose crew',
+    short: 'Crew',
+    kind: 'crew',
+    open: 1,
+    cost: [0],
+    say: 'Three people. They dig before the fire, spray during it, and carry people out',
+    v: [4.2, 5.4, 7],
+    half: [1.15, 1.35, 1.7],
+    flow: [12, 18, 27],
+    cap: [240, 360, 520],
+    reach: [12, 14, 16],
+    dig: [50, 66, 84],
+    tol: [13, 16, 20],
+  },
+  jumpers: {
+    name: 'Smokejumpers',
+    short: 'Jumpers',
+    kind: 'crew',
+    jump: true,
+    open: 4,
+    cost: [300],
+    say: 'Three people who parachute in anywhere, find their own water and stand more heat',
+    v: [5.5, 7, 9],
+    half: [1.15, 1.3, 1.6],
+    flow: [12, 18, 26],
+    cap: [190, 280, 400],
+    reach: [11, 12.5, 14],
+    dig: [46, 60, 78],
+    tol: [20, 24, 28],
+    self: [15, 22, 31],
+  },
+  brush: {
+    name: 'Brush truck',
+    short: 'Brush',
+    kind: 'truck',
+    off: true,
+    open: 1,
+    cost: [160, 220, 460],
+    say: 'Small and quick. Drives anywhere and picks up lost hikers',
+    flow: [15, 23, 34],
+    cap: [280, 430, 640],
+    reach: [18, 22, 26],
+    v: [11, 14, 17],
+  },
+  engine: {
+    name: 'Fire engine',
+    short: 'Engine',
+    kind: 'truck',
+    open: 1,
+    cost: [260, 340, 700],
+    say: 'The strongest hose, and it reaches tall buildings. Roads only',
+    flow: [25, 40, 60],
+    cap: [650, 950, 1400],
+    reach: [25, 30, 38],
+    v: [10, 11, 12],
+  },
+  tender: {
+    name: 'Water tender',
+    short: 'Tender',
+    kind: 'truck',
+    off: true,
+    open: 2,
+    cost: [220, 280],
+    say: 'A hydrant on wheels. It follows the others, fills them up and sprays what comes close',
+    cap: [3000, 6500],
+    flow: [12, 22],
+    reach: [17, 22],
+    v: [10, 13],
+  },
+  dozer: {
+    name: 'Bulldozer',
+    short: 'Dozer',
+    kind: 'dozer',
+    open: 2,
+    cost: [240, 320],
+    say: 'Digs more than twice as far as a crew, before the fire',
+    v: [7, 9.5],
+    half: [1.9, 2.5],
+    dig: [125, 185],
+    tol: 34,
+  },
+  heli: {
+    name: 'Helicopter',
+    short: 'Copter',
+    kind: 'heli',
+    open: 3,
+    cost: [420, 520, 900],
+    say: 'Reaches any fire in seconds and keeps dropping where you send it',
+    kg: [2600, 4300, 6800],
+    cool: [15, 13, 10],
+    len: [12, 18, 26],
+    size: [1, 1.2, 1.4],
+  },
+  plane: {
+    name: 'Tanker plane',
+    short: 'Plane',
+    kind: 'plane',
+    open: 4,
+    cost: [650, 850],
+    say: 'Swipe to paint a red line that fire will not cross',
+    len: [30, 46],
+    cool: [24, 15],
+  },
+};
+self.UNIT_ORDER = ['brush', 'engine', 'tender', 'dozer', 'heli', 'plane'];
+self.CREW_ORDER = ['crew', 'jumpers'];
+self.BAYS = [0, 140, 360, 700, 1200, 1800]; // what each bay costs to build
+self.ROOMS = [0, 150, 450]; // three crews of three; the price of each new crew
+self.TRAIN = [320, 850]; // training makes every crew better at once
+// things the whole station shares
+self.GEAR = {
+  saw: {
+    name: 'Chainsaws',
+    open: 1,
+    cost: [110, 240],
+    say: ['Crews and dozers dig a third further, and cut the trees along their lines', 'Two thirds further, and much faster cutting'],
+    time: [1.2, 0.4],
+    more: [1.33, 1.66],
+  },
+  tower: {
+    name: 'Lookout tower',
+    open: 3,
+    cost: [220, 480],
+    say: [
+      'Fires are spotted sooner: smaller, fewer embers, and one second fire never starts',
+      'Smaller still, hardly any embers, and two second fires never start',
+    ],
+    prep: [20, 25, 30],
+    size: [1, 0.78, 0.6],
+  },
+  foam: { name: 'Foam', open: 3, cost: [450], say: ['Water puts out burning buildings and cools tanks twice as well'] },
+};
+self.GEAR_ORDER = ['saw', 'tower', 'foam'];
+// ---------- the campaign ----------
+// kind: wild (a grass fire is coming), house (a building is already burning), city (streets, no digging), depot (tanks), camp (people lost outdoors)
+// h = how hard; goals: the first one clears the call, the other two are extra stars
+const G = {
+  half: 'Save at least half the buildings',
+  all: 'Save every building',
+  folk: 'Get everybody out',
+  calm: 'No crew gets trapped',
+  own: 'Save the burning building too',
+  tanks: 'No tank blows up',
+  trees: 'Keep the trees standing',
+};
+self.goalText = (g) =>
+  g[0] == 'time'
+    ? `Fire out in ${Math.floor(g[1] / 60)}:${String(g[1] % 60).padStart(2, '0')}`
+    : g[0] == 'trees'
+      ? `Keep ${g[1]} trees standing`
+      : g[0] == 'tank'
+        ? `Lose no more than ${g[1]} tanks`
+        : g[0] == 'save'
+          ? `Save at least ${g[1]} buildings`
+          : g[0] == 'one'
+            ? 'Save the home'
+            : G[g[0]];
+self.CHAPTERS = [
+  { name: 'Small town', stars: 0, say: 'Grass fires at the edge of town' },
+  { name: 'Farm country', stars: 7, say: 'Dry fields, turning wind, water far away' },
+  { name: 'The city', stars: 16, say: 'Pavement everywhere. No digging, tall buildings, people inside' },
+  { name: 'Back country', stars: 26, say: 'No roads. Find people, bring your own water' },
+  { name: 'Fire season', stars: 37, say: 'Everything at once' },
+];
+const LEVELS = [
+  // 1: small town
+  {
+    name: 'Grass fire',
+    kind: 'wild',
+    h: 0,
+    front: 6,
+    homes: [0],
+    wind: [0, 1, 3.2],
+    dry: 0.95,
+    brush: 0,
+    woods: 0,
+    seed: 31,
+    goals: [['one'], ['time', 60], ['trees', 5]],
+    tip: 'crew',
+    say: 'Tap the home. The crew digs a ring that fire cannot cross.',
+  },
+  {
+    name: 'Back fence',
+    kind: 'wild',
+    h: 1,
+    front: 9,
+    homes: [0, 5],
+    wind: [0.35, 1, 3.8],
+    dry: 1,
+    brush: 1,
+    woods: 0,
+    seed: 1017,
+    goals: [['half'], ['all'], ['time', 25]],
+    tip: 'crew',
+    say: 'Two buildings, one crew. Which do you dig round first?',
+  },
+  {
+    name: 'Kitchen fire',
+    kind: 'house',
+    h: 1,
+    homes: [0, 0, 5],
+    burn: 1,
+    folk: { own: 2 },
+    wind: [0.3, 1, 3.2],
+    dry: 0.9,
+    brush: 1,
+    woods: 0,
+    seed: 2101,
+    goals: [['folk'], ['all'], ['own']],
+    tip: 'crew',
+    say: 'The house is already burning, so losing it does not count. Send a crew in for the people first!',
+  },
+  {
+    name: 'Barn road',
+    kind: 'wild',
+    h: 3,
+    embers: 1,
+    gap: 14,
+    front: 13,
+    homes: [0, 4, 5],
+    wind: [-0.45, 1, 4.2],
+    dry: 1,
+    brush: 2,
+    woods: 1,
+    seed: 2010,
+    goals: [['half'], ['all'], ['time', 35]],
+    tip: 'brush',
+    say: 'An ember glows before it catches. Wet it in time.',
+  },
+  {
+    name: 'Gas tank',
+    kind: 'wild',
+    h: 4,
+    embers: 1,
+    gap: 14,
+    front: 16,
+    homes: [0, 1, 0, 5],
+    wind: [0.3, 1, 4.6],
+    dry: 1.05,
+    brush: 2,
+    woods: 1,
+    gas: 2,
+    seed: 3066,
+    goals: [['half'], ['all'], ['time', 30]],
+    tip: 'engine',
+    say: 'Hot gas tanks explode. Keep them wet.',
+  },
+  // 2: farm country
+  {
+    name: 'Shifting wind',
+    kind: 'wild',
+    h: 5,
+    embers: 2,
+    gap: 14,
+    front: 20,
+    homes: [0, 0, 2, 4],
+    wind: [-0.7, 1, 5],
+    shift: [[16, 0.8, 1, 5.4]],
+    dry: 1.1,
+    brush: 3,
+    woods: 1,
+    seed: 4031,
+    goals: [['half'], ['all'], ['time', 45]],
+    tip: 'brush',
+    say: 'The wind will turn while you fight.',
+  },
+  {
+    name: 'Hay barn',
+    kind: 'house',
+    h: 5,
+    homes: [4, 0, 4, 5],
+    burn: 1,
+    folk: { own: 1 },
+    hay: 1,
+    wind: [0.5, 1, 4.6],
+    dry: 1.15,
+    brush: 2,
+    woods: 0,
+    seed: 5203,
+    goals: [['folk'], ['all'], ['time', 150]],
+    tip: 'brush',
+    say: 'A barn is burning in dry hay. Stop it before the fields go.',
+  },
+  {
+    name: 'Dry well',
+    kind: 'wild',
+    h: 7,
+    embers: 2,
+    gap: 14,
+    front: 22,
+    homes: [0, 4, 1, 5],
+    hydN: 0,
+    wind: [0.4, 1, 5],
+    dry: 1.15,
+    brush: 3,
+    woods: 1,
+    seed: 6304,
+    goals: [['half'], ['all'], ['time', 55]],
+    tip: 'tender',
+    say: 'No hydrants here. A water tender brings its own.',
+  },
+  {
+    name: 'Wide open',
+    kind: 'wild',
+    h: 8,
+    embers: 2,
+    gap: 13,
+    front: 30,
+    hay: 1,
+    homes: [0, 4, 0, 5, 4],
+    wind: [0, 1, 5.6],
+    dry: 1.2,
+    brush: 1,
+    woods: 0,
+    seed: 7405,
+    goals: [['half'], ['all'], ['calm']],
+    tip: 'dozer',
+    say: 'A fire as wide as the valley. Long lines stop it.',
+  },
+  {
+    name: 'Harvest fire',
+    kind: 'wild',
+    h: 9,
+    embers: 3,
+    gap: 12,
+    front: 26,
+    hay: 1,
+    homes: [0, 1, 4, 0, 4, 5],
+    fires: 2,
+    wind: [-0.3, 1, 5.8],
+    shift: [[20, 0.7, 1, 6]],
+    waves: 2,
+    dry: 1.25,
+    brush: 3,
+    woods: 1,
+    gas: 1,
+    seed: 8506,
+    goals: [['save', 3], ['all'], ['time', 95]],
+    tip: 'dozer',
+    say: 'Two fires, and more coming from the side.',
+  },
+  // 3: the city
+  {
+    name: 'Corner shop',
+    kind: 'city',
+    h: 7,
+    homes: [2, 1, 0, 1],
+    burn: 1,
+    folk: { own: 2 },
+    wind: [0.3, 1, 3],
+    seed: 9107,
+    goals: [['folk'], ['all'], ['time', 35]],
+    tip: 'engine',
+    say: 'All pavement: no digging. Keep the fire from jumping next door.',
+  },
+  {
+    name: 'Row houses',
+    kind: 'city',
+    h: 7,
+    homes: [0, 0, 0, 0, 0, 0],
+    burn: 1,
+    folk: { own: 2, near: 2 },
+    wind: [-0.2, 1, 4],
+    later: [26],
+    seed: 9208,
+    goals: [['folk'], ['all'], ['time', 130]],
+    tip: 'engine',
+    say: 'Timber houses wall to wall. Get people out, then hold the gaps.',
+  },
+  {
+    name: 'Gas station',
+    kind: 'depot',
+    h: 9,
+    tanks: 5,
+    homes: [2, 1, 0, 2],
+    burn: 1,
+    folk: { own: 1 },
+    wind: [0.3, 1, 4],
+    later: [24],
+    seed: 9309,
+    goals: [['half'], ['tanks'], ['all']],
+    tip: 'foam',
+    say: 'Every tank you keep cool is money. Every one you lose is a bang.',
+  },
+  {
+    name: 'Tall flats',
+    kind: 'city',
+    h: 11,
+    homes: [3, 1, 3, 2, 1],
+    burn: 1,
+    folk: { own: 4, near: 2 },
+    wind: [0.2, 1, 4.4],
+    later: [22, 46],
+    seed: 9410,
+    night: 1,
+    goals: [['folk'], ['all'], ['own']],
+    tip: 'engine',
+    say: 'Four people upstairs. Only engines and helicopters reach the roof.',
+  },
+  {
+    name: 'Fuel depot',
+    kind: 'depot',
+    h: 11,
+    tanks: 9,
+    homes: [2, 1, 3, 2, 1],
+    burn: 2,
+    folk: { own: 2 },
+    wind: [-0.3, 1, 5],
+    later: [24, 48],
+    seed: 9511,
+    goals: [['half'], ['all'], ['tank', 2]],
+    tip: 'foam',
+    say: 'Two buildings burning beside nine tanks.',
+  },
+  // 4: back country
+  {
+    name: 'Lost hikers',
+    kind: 'camp',
+    h: 9,
+    wild: 1,
+    embers: 2,
+    gap: 14,
+    front: 22,
+    homes: [5, 0, 5],
+    folk: { lost: 3 },
+    air: 20,
+    wind: [0.3, 1, 5],
+    dry: 1.15,
+    brush: 3,
+    woods: 3,
+    seed: 10112,
+    goals: [['folk'], ['all'], ['time', 62]],
+    tip: 'jumpers',
+    say: 'Three hikers in the path of the fire. Reach them first.',
+  },
+  {
+    name: 'Steep hill',
+    kind: 'wild',
+    h: 10,
+    wild: 1,
+    steep: 2.2,
+    embers: 2,
+    gap: 13,
+    front: 26,
+    homes: [0, 0, 5, 0],
+    wind: [-0.5, 1, 5.4],
+    shift: [[18, 0.5, 1, 6]],
+    waves: 1,
+    dry: 1.2,
+    brush: 3,
+    woods: 3,
+    seed: 10213,
+    goals: [['save', 3], ['all'], ['time', 70]],
+    tip: 'heli',
+    say: 'Fire runs uphill, and there is no road.',
+  },
+  {
+    name: 'Campground',
+    kind: 'camp',
+    h: 12,
+    wild: 1,
+    hydN: 0,
+    embers: 3,
+    gap: 12,
+    front: 24,
+    homes: [5, 5, 5, 0],
+    folk: { lost: 2, near: 3 },
+    wind: [0.4, 1, 5.4],
+    waves: 1,
+    dry: 1.2,
+    brush: 3,
+    woods: 4,
+    seed: 10314,
+    goals: [['folk'], ['all'], ['time', 95]],
+    tip: 'jumpers',
+    say: 'Campers in the cabins and on the trail, and no water at all.',
+  },
+  {
+    name: 'Pine valley',
+    kind: 'wild',
+    h: 12,
+    wild: 1,
+    embers: 3,
+    gap: 12,
+    front: 30,
+    homes: [0, 1, 0, 5, 0],
+    wind: [0, 1, 5.8],
+    waves: 2,
+    dry: 1.25,
+    brush: 3,
+    woods: 6,
+    seed: 10415,
+    goals: [['save', 4], ['all'], ['time', 80]],
+    tip: 'saw',
+    say: 'Pines throw fire over any line. Cut them, or paint a red line.',
+  },
+  {
+    name: 'Canyon',
+    kind: 'camp',
+    h: 14,
+    wild: 1,
+    steep: 2.4,
+    embers: 4,
+    gap: 11,
+    front: 30,
+    homes: [0, 0, 5, 1, 5],
+    folk: { lost: 3, near: 2 },
+    fires: 2,
+    waves: 2,
+    wind: [-0.4, 1, 6.2],
+    shift: [[22, 0.8, 1, 6.4]],
+    dry: 1.3,
+    brush: 4,
+    woods: 4,
+    seed: 10516,
+    goals: [['folk'], ['all'], ['calm']],
+    tip: 'plane',
+    say: 'Fire on two sides, people in the middle.',
+  },
+  // 5: fire season
+  {
+    name: 'Red flag day',
+    kind: 'wild',
+    h: 16,
+    embers: 4,
+    gap: 11,
+    front: 32,
+    homes: [0, 1, 2, 0, 4, 5],
+    wind: [0.5, 1, 6.8],
+    shift: [
+      [15, -0.8, 1, 7],
+      [36, 0.8, 1, 7.2],
+    ],
+    waves: 3,
+    dry: 1.35,
+    brush: 4,
+    woods: 3,
+    gas: 2,
+    seed: 11117,
+    goals: [['save', 4], ['all'], ['time', 100]],
+    tip: 'plane',
+    say: 'Hot, dry, and the wind keeps turning.',
+  },
+  {
+    name: 'Edge of town',
+    kind: 'wild',
+    h: 17,
+    town: 1,
+    embers: 4,
+    gap: 11,
+    front: 32,
+    homes: [2, 1, 3, 0, 2, 1],
+    folk: { near: 4 },
+    wind: [-0.4, 1, 6.4],
+    waves: 2,
+    dry: 1.35,
+    brush: 3,
+    woods: 2,
+    gas: 3,
+    seed: 11218,
+    goals: [['save', 5], ['folk'], ['all']],
+    tip: 'heli',
+    say: 'The grass fire has reached the city. Clear the buildings in its way.',
+  },
+  {
+    name: 'Old town',
+    kind: 'city',
+    h: 16,
+    homes: [0, 2, 0, 0, 1, 0, 3, 0],
+    burn: 3,
+    folk: { own: 3, near: 3 },
+    wind: [0.5, 1, 6.4],
+    later: [18, 36, 54],
+    seed: 11319,
+    night: 1,
+    goals: [['folk'], ['save', 4], ['all']],
+    tip: 'engine',
+    say: 'Two fires in the oldest streets, and a strong wind.',
+  },
+  {
+    name: 'Powder keg',
+    kind: 'depot',
+    h: 18,
+    tanks: 12,
+    homes: [2, 1, 2, 3, 1],
+    burn: 2,
+    folk: { own: 2, near: 2 },
+    grassy: 1,
+    front: 18,
+    wind: [0.3, 1, 6],
+    later: [20, 42],
+    seed: 11420,
+    night: 1,
+    goals: [['half'], ['folk'], ['tank', 3]],
+    tip: 'foam',
+    say: 'Twelve tanks, fire inside and fire outside.',
+  },
+  {
+    name: 'Firestorm',
+    kind: 'wild',
+    h: 23,
+    embers: 6,
+    gap: 9,
+    front: 34,
+    homes: [1, 0, 2, 0, 1, 4],
+    folk: { near: 4 },
+    fires: 3,
+    waves: 3,
+    steep: 1.7,
+    wind: [0, 1, 7.8],
+    shift: [
+      [14, 0.9, 1, 8],
+      [32, -0.9, 1, 8],
+      [52, 0.6, 1, 8.2],
+    ],
+    dry: 1.5,
+    brush: 5,
+    woods: 4,
+    gas: 3,
+    seed: 11521,
+    night: 1,
+    goals: [['save', 4], ['folk'], ['all']],
+    tip: 'plane',
+    say: 'The big one. Everything you have.',
+  },
+];
+LEVELS.forEach((l, i) => {
+  l.n = i;
+  l.ch = ((i / 5) | 0) + 1;
+  l.id = i;
+});
+self.LEVELS = LEVELS;
+// ---------- the night shift: calls made up on the spot, each harder than the one before ----------
+self.shiftCall = (k, seed) => {
+  const r = rng(seed * 7919 + k * 977 + 5),
+    pick = (a) => a[(r() * a.length) | 0],
+    h = 5 + k * 2,
+    kind = pick(k < 2 ? ['wild', 'wild', 'house'] : ['wild', 'wild', 'house', 'city', 'depot', 'camp']),
+    hm = Math.min(1, h / 18),
+    n = Math.min(kind == 'city' ? 8 : 6, (kind == 'house' ? 3 : 4) + ((h / 6) | 0)),
+    w = 4.2 + h * 0.18 + r(),
+    shift = [];
+  for (let i = 0, q = 12 + r() * 6; i < (kind == 'wild' || kind == 'camp' ? Math.min(4, (h / 5) | 0) : 0); i++) {
+    const a = (r() - 0.5) * 2.2;
+    shift.push([q, Math.sin(a), Math.cos(a), w + r() * 0.8]);
+    q += 13 + r() * 8;
+  }
+  const T = {
+      wild: [0, 1, 0, 4, 2, 5],
+      house: [0, 4, 0, 5, 1, 0],
+      city: [0, 1, 2, 0, 3, 0, 1, 2],
+      depot: [2, 1, 2, 3, 1, 2],
+      camp: [5, 0, 5, 0, 1, 5],
+    }[kind].slice(0, n),
+    wild = kind == 'camp' || (kind == 'wild' && r() < 0.3),
+    c = {
+      n: 100 + k,
+      shift: shift.length ? shift : undefined,
+      kind,
+      h,
+      wild,
+      homes: T,
+      wind: [r() * 1.2 - 0.6, 1, Math.min(8.4, w)],
+      dry: Math.min(1.6, 1 + h * 0.03),
+      front: Math.min(34, 14 + h * 1.4),
+      embers: Math.min(6, (h / 3) | 0),
+      gap: Math.max(9, 15 - h * 0.3),
+      fires: 1 + (h > 9) + (h > 18),
+      waves: (h > 8) + (h > 17),
+      brush: 2 + ((r() * 3) | 0),
+      woods: 1 + ((r() * 4) | 0),
+      steep: 1 + r() * Math.min(1.6, h * 0.12),
+      gas: (r() * Math.min(4, h / 4)) | 0,
+      hay: r() < 0.25,
+      hydN: r() < 0.2 ? 0 : undefined,
+      night: r() < 0.45,
+      seed: ((seed * 131 + k * 7717) % 99991) + 500,
+      shiftNo: k + 1,
+    };
+  if (kind == 'house' || kind == 'city' || kind == 'depot') {
+    Object.assign(c, { burn: 1 + (h > 12), folk: { own: 1 + ((h / 5) | 0), near: h > 10 ? 2 : 0 }, front: 0, fires: 0, embers: 0, waves: 0, gas: 0 });
+    if (kind == 'depot') c.tanks = 4 + Math.min(8, (h / 2) | 0);
+    if (kind != 'house') c.later = Array.from({ length: Math.min(4, (h / 6) | 0) }, (_, i) => 24 + i * Math.max(14, 24 - h * 0.4));
+  }
+  if (kind == 'camp') c.folk = { lost: 2 + (h > 10), near: h > 8 ? 2 : 0 };
+  c.name = {
+    wild: wild ? 'Far ridge' : c.hay ? 'Dry fields' : 'Brush fire',
+    house: 'House fire',
+    city: 'City fire',
+    depot: 'Tank fire',
+    camp: 'People missing',
+  }[kind];
+  c.goals = [c.folk ? ['folk'] : ['half'], ['all'], kind == 'depot' ? ['tank', 2] : ['calm']];
+  c.tip = { wild: 'dozer', house: 'crew', city: 'engine', depot: 'foam', camp: 'jumpers' }[kind];
+  c.say = 'Night shift. Clear the first goal to keep going.';
+  return c;
+};
+// ---------- older saves ----------
+self.upgradeSave = (o) => {
+  const g = o.gear || { crew: 1 },
+    b = [],
+    k = {};
+  let m = o.money || 0;
+  b.push({ t: 'crew', l: Math.min(3, g.crew || 1) });
+  if ((g.crew || 1) > 3) m += 620;
+  if (g.truck) {
+    b.push({ t: g.truck > 1 ? 'brush' : 'engine', l: Math.max(1, Math.min(3, g.truck - 1)) });
+    if (g.truck > 3) m += 1100;
+  }
+  const T = [110, 300, 700];
+  for (let i = 0; i < Math.min(2, g.tank || 0); i++) m += T[i];
+  if (g.tank > 2) k.foam = 1;
+  for (const t of ['heli', 'dozer', 'plane']) if (g[t]) b.push({ t, l: g[t] });
+  for (const t of ['saw', 'tower', 'torch']) if (g[t]) k[t] = g[t];
+  const n = Math.max(2, b.length);
+  while (b.length < n) b.push(null);
+  return { ...o, money: m, bays: b, kit: k, gear: undefined };
+};
+self.upgradeBays = (o) => {
+  const C = [],
+    B = [];
+  let m = o.money || 0,
+    best = 1,
+    spent = 0,
+    top = 0;
+  for (const b of o.bays || []) {
+    if (b && (b.t == 'crew' || b.t == 'jumpers')) {
+      const u = b.t == 'crew' ? [0, 180, 420] : [0, 380, 800],
+        q = u.slice(1, b.l).reduce((a, c) => a + c, 0);
+      C.push(b.t);
+      best = Math.max(best, b.l);
+      spent += q;
+      top = Math.max(top, q);
+      if (C.length > 1) B.push(null);
+    } else B.push(b);
+  }
+  m += spent - top;
+  while (C.length < 2) C.push(null);
+  if (!B.length) B.push(null);
+  return { ...o, money: m, crews: C, train: best, bays: B };
+};
+// nine crews became three; the others are paid back, and the campaign opens as far as the old game had got
+self.upgradeCampaign = (o) => {
+  const had = (o.crews || []).filter(Boolean),
+    R = [0, 0, 80, 140, 220, 340, 500, 750, 1100],
+    keep = had
+      .slice()
+      .sort((a, b) => (b == 'jumpers') - (a == 'jumpers'))
+      .slice(0, 3),
+    rest = had.slice();
+  for (const k of keep) rest.splice(rest.indexOf(k), 1);
+  let m = (o.money || 0) + ((o.kit || {}).torch ? 220 : 0);
+  for (const t of rest) m += t == 'jumpers' ? 260 : 110;
+  for (let i = 3; i < (o.crews || []).length; i++) m += R[i];
+  if (!keep.length) keep.push('crew');
+  if (!keep.includes('crew') && keep.length < 3) keep.push('crew');
+  const bays = (o.bays || []).map((b) => (b && UNITS[b.t] ? { t: b.t, l: Math.min(b.l, UNITS[b.t].cost.length) } : null));
+  while (!bays.length) bays.push(null);
+  return {
+    money: Math.round(m),
+    crews: keep.sort((a, b) => (a == 'jumpers') - (b == 'jumpers')),
+    train: o.train || 1,
+    bays: bays.slice(0, 6),
+    kit: { ...(o.kit || {}), torch: 0 },
+    stars: {},
+    skip: Math.max(1, Math.min(4, 1 + (((o.next || 0) / 6) | 0))),
+    shift: null,
+    shiftBest: 0,
+  };
+};
+// ---------- lay out one call; returns everything the page needs to draw it. All of it fits on one screen ----------
+self.buildCall = (E, C) => {
+  const city = C.kind == 'city' || C.kind == 'depot',
+    N = C.homes.length,
+    r = rng(C.seed);
+  let W = [34, 37, 40, 43, 45, 46, 46, 46][Math.min(7, N - 1)],
+    H = W * 1.52;
+  if (C.kind == 'house') (W = Math.max(38, W - 2)), (H = W * 1.42);
+  // city: two rows of buildings, wall to wall, along a straight street
+  let plan = null;
+  if (city) {
+    const col = [[], []],
+      len = [0, 0];
+    C.homes.forEach((t) => {
+      const s = len[0] <= len[1] ? 0 : 1;
+      col[s].push(t);
+      len[s] += KIND[t].d + (C.gapz || 1.7);
+    });
+    W = C.kind == 'depot' ? 42 : 36;
+    H = Math.max(W * 1.35, Math.max(...len) + 15);
+    plan = [];
+    col.forEach((q, s) => {
+      let z = 48 - len[s] / 2 + (C.kind == 'depot' ? 2 : 1);
+      for (const t of q) {
+        const k = KIND[t];
+        plan.push([t, 30 + (s ? 1 : -1) * (k.w / 2 + 4.1), z + k.d / 2, k.w, k.d, 0]);
+        z += k.d + (C.gapz || 1.7);
+      }
+    });
+  }
+  const X0 = 30 - W / 2,
+    X1 = 30 + W / 2,
+    Z0 = 48 - H / 2,
+    Z1 = 48 + H / 2,
+    L = { ...C, area: [X0, Z0, X1, Z1], road: [], b: [], trees: [], gasAt: [], city, cars: [], noDig: city || C.kind == 'house' };
+  const x0 = city ? 30 : 26 + r() * 8,
+    a = r() * 6,
+    am = city ? 0 : 3.6,
+    rx = (z) => x0 + am * Math.sin(z * 0.055 + a);
+  for (let z = -2; z <= 99; z += 4) L.road.push([rx(z), z]);
+  L.rx = rx;
+  const X = (m = 0) => X0 + m + r() * (W - 2 * m),
+    Z = (f0, f1) => Z0 + H * (f0 + r() * (f1 - f0));
+  E.mode(3, 30, 3, 0, 0);
+  E.begin(C.seed, 0, 8);
+  E.tilt(city ? 0.6 : 4.6, city ? 0 : (r() - 0.5) * 2);
+  for (let i = 0; i < (city ? 0 : 4); i++) E.hill(X(), Z(0.05, 0.95), 10 + r() * 9, (r() - 0.35) * 2 * (C.steep || 1));
+  E.terrain();
+  E.fireBegin(C.wind[0], C.wind[1], C.wind[2], C.dry || 1);
+  // where the houses stand
+  let spots = [];
+  if (plan) spots = plan;
+  else
+    for (const t of C.homes) {
+      const k = KIND[t];
+      let best = null,
+        bs = -1;
+      for (let i = 0; i < 420; i++) {
+        const z = N == 1 ? Z(0.6, 0.68) : C.kind == 'house' ? Z(0.24, 0.84) : Z(0.4, 0.92),
+          s = r() < 0.5 ? -1 : 1,
+          x = rx(z) + s * (k.w / 2 + 3.4 + r() * 13);
+        if (x < X0 + k.w / 2 + 2.4 || x > X1 - 2.4 - k.w / 2 || z > Z1 - k.d / 2 - 2) continue;
+        let m = 40;
+        for (const b of spots) m = Math.min(m, Math.hypot((b[1] - x) * 1.05, b[2] - z) - (b[3] + k.w) * 0.42);
+        for (let q = 0; q < 9; q++) {
+          const zz = z - 8 + q * 2;
+          if (Math.abs(rx(zz) - x) < k.w / 2 + 2.2 && Math.abs(zz - z) < k.d / 2 + 2) m = -1;
+        }
+        const near = C.kind == 'house' && spots.length ? -Math.abs(m - 6.5) : m;
+        if (m > 3.6 && near + r() * 4 > bs - (C.kind == 'house' ? 40 : 0) && (best === null || near + r() * 4 > bs))
+          (bs = near + r() * 4), (best = [t, x, z, k.w + (r() - 0.5), k.d + (r() - 0.5) * 0.6, (r() - 0.5) * 0.24]);
+      }
+      if (best) spots.push(best);
+    }
+  // the building that burns when the call comes in stands upwind of the others
+  const burn = [];
+  if (C.burn) {
+    const o = spots.map((b, i) => i).sort((p, q) => spots[p][2] - spots[q][2]);
+    if (city) {
+      burn.push(o[Math.min(o.length - 1, 1)]);
+      if (C.burn > 1) burn.push(o[Math.min(o.length - 1, Math.ceil(o.length * 0.6))]);
+      if (C.burn > 2) burn.push(o[o.length - 1]);
+    } else burn.push(0);
+  }
+  const own = burn.map((i) => spots[i]);
+  spots.sort((p, q) => p[2] - q[2]);
+  // what covers the ground
+  const F = (t, x, z, a, b, y = 0, round = 1, rag = 0.18) => E.fuel(t, x, z, a, b, y, round, rag),
+    patch = (t, n, s0, s1, zm) => {
+      for (let i = 0; i < n; i++) {
+        const x = X(3),
+          z = Z(0.05, zm),
+          q = s0 + r() * (s1 - s0);
+        F(t, x, z, q, q * (0.6 + r() * 0.6), r() * 3);
+        (L['p' + t] ??= []).push([x, z, q]);
+      }
+    };
+  if (city && !C.grassy) {
+    F(0, 30, 48, 31, 49, 0, 0, 0);
+    for (let i = 0; i < 5; i++) F(1, i % 2 ? X1 - 2 : X0 + 2, Z(0.1, 0.9), 1.6, 3 + r() * 3);
+  } else {
+    F(C.hay ? 2 : 5, 30, 48, 31, 49, 0, 0, 0);
+    if (C.hay) patch(5, 4, 4, 7, 0.95);
+    patch(2, C.kind == 'house' ? 3 : 5 + (N >> 1), 5.5, 10, 0.95);
+    patch(3, C.brush || 0, 2.3, 4.4, 0.85);
+    patch(4, C.woods || 0, 4.5, 7.5, 0.72);
+    for (const q of [
+      [30, Z0 / 2 - 1, 31, Z0 / 2 + 1],
+      [30, Z1 / 2 + 48.5, 31, 48.5 - Z1 / 2],
+      [X0 / 2 - 1, 48, X0 / 2 + 1, 49],
+      [X1 / 2 + 30.5, 48, 30.5 - X1 / 2, 49],
+    ])
+      F(1, ...q, 0, 0, 0);
+  }
+  for (const b of spots) {
+    const id = E.building(...b.slice(0, 6)),
+      q = [...b, id];
+    q.own = own.includes(b);
+    L.b.push(q);
+    if (!city) F(1, b[1], b[2], b[3] / 2 + (C.hay && q.own ? 0.6 : 2.1), b[4] / 2 + (C.hay && q.own ? 0.6 : 2), b[5], 0, 0.12);
+    else if (C.grassy) F(0, b[1], b[2], b[3] / 2 + 2.2, b[4] / 2 + 1.6, 0, 0, 0);
+    const g = [(rx(b[2] + b[4] / 2 + 1.4) + b[1]) / 2, b[2] + b[4] / 2 + 1.4];
+    if (!C.wild && !city) F(0, g[0], g[1], Math.abs(rx(g[1]) - b[1]) / 2 + 0.8, 0.75, 0, 0, 0);
+  }
+  const roadF = () => {
+    if (!C.wild) for (let z = 0; z <= 96; z += 0.6) F(0, rx(z), z, city ? 3.2 : 1.75, 1, 0, city ? 0 : 1, 0);
+  };
+  roadF();
+  // the fire starts upwind, but only once the time to get ready is over
+  // nobody knows for sure where it will come from: a likely side, and one or two others. Which one it is gets rolled on every visit
+  L.opts = [];
+  L.fires = [];
+  const all = L.fires,
+    h_ = C.h || 0,
+    sg = C.seed % 2 ? 1 : -1,
+    ODDS =
+      C.odds ||
+      (h_ < 2
+        ? [
+            [0, 0.7],
+            [0.5 * sg, 0.3],
+          ]
+        : h_ < 9
+          ? [
+              [0, 0.55],
+              [0.62 * sg, 0.25],
+              [-0.62 * sg, 0.2],
+            ]
+          : [
+              [0, 0.45],
+              [0.75 * sg, 0.3],
+              [-0.75 * sg, 0.25],
+            ]);
+  if (C.front)
+    for (const [turn, odds] of ODDS) {
+      const cs = Math.cos(turn),
+        sn = Math.sin(turn),
+        l = Math.hypot(C.wind[0], C.wind[1]),
+        W = [(C.wind[0] * cs - C.wind[1] * sn) / l, (C.wind[0] * sn + C.wind[1] * cs) / l, C.wind[2]],
+        O = { p: odds, wind: W, fires: [], front: [] };
+      for (let i = 0; i < (C.fires || 1); i++) {
+        let at = null,
+          bs = 1e9;
+        for (let q = 0; q < 500; q++) {
+          const t = L.b[(i + (q >> 5)) % L.b.length],
+            d = 17 + r() * 14,
+            x = t[1] - W[0] * d + (r() - 0.5) * q * 0.05,
+            z = t[2] - W[1] * d + (r() - 0.5) * q * 0.05;
+          if (x < X0 + 3 || x > X1 - 3 || z < Z0 + 2.5 || z > Z1 - 6 || E.cellFuel(x, z) < 0.25 || Math.abs(rx(z) - x) < 3.6) continue;
+          let near = 99;
+          for (const b of L.b) near = Math.min(near, Math.hypot(b[1] - x, b[2] - z));
+          for (const f of O.fires) near = Math.min(near, Math.hypot(f[0] - x, f[1] - z) + 3);
+          let apart = 99;
+          for (const o of L.opts) for (const f of o.fires) apart = Math.min(apart, Math.hypot(f[0] - x, f[1] - z));
+          const c =
+            Math.max(0, 16 - near) * 5 + Math.abs(d - 23) + Math.max(0, 15 - apart) * 2 + Math.max(0, Math.min(x - X0, X1 - x, z - Z0) - 8) * 3;
+          if (c < bs) (bs = c), (at = [x, z]);
+        }
+        if (!at || (turn && bs > 34)) {
+          if (turn) break;
+          at = [30, Z0 + 4];
+        }
+        O.fires.push(at);
+        all.push(at);
+        const w = W;
+        for (const [d, q] of [
+          [0, 4.2],
+          [6, 4.6],
+          [12, 4.4],
+        ]) {
+          const x = at[0] + w[0] * d,
+            z = at[1] + w[1] * d;
+          if (!L.b.some((b) => Math.hypot(b[1] - x, b[2] - z) < Math.hypot(b[3], b[4]) / 2 + 3.4 + q)) F(2, x, z, q, q * 0.8, r() * 3);
+        }
+      }
+      if (O.fires.length) L.opts.push(O);
+    }
+  roadF();
+  // a yard full of tanks beside the street
+  if (C.tanks) {
+    const n = C.tanks,
+      cols = n > 8 ? 4 : 3,
+      sd = -1;
+    const rows = Math.ceil(n / cols),
+      px = 30 + 15.2,
+      pz = 48;
+    for (let i = 0; i < n; i++) {
+      const x = (i % 2 ? 30 + 15.4 : 30 - 15.4) + ((i >> 1) % 2 ? 1.5 : -1.5),
+        z = Z0 + 7 + (i >> 1) * ((H - 15) / Math.max(1, (n >> 1) - (n % 2 ? 0 : 1)));
+      if (L.b.some((b) => Math.abs(b[1] - x) < b[3] / 2 + 0.9 && Math.abs(b[2] - z) < b[4] / 2 + 0.9)) continue;
+      F(0, x, z, 1.4, 1.8, 0, 0, 0);
+      const id = E.prop(5, x, z, 0, 1.25);
+      L.gasAt.push([x, z, id]);
+    }
+  }
+  // trees: pines in the woods, round broadleaf trees round the gardens
+  const free = (x, z, m) =>
+    !L.fires.some((f) => Math.hypot(f[0] - x, f[1] - z) < 2.2) &&
+    x > X0 + 0.8 &&
+    x < X1 - 0.8 &&
+    z > Z0 + 0.8 &&
+    z < Z1 - 0.8 &&
+    Math.abs(rx(z) - x) > (city ? 4 : 2.9) &&
+    !L.gasAt.some((g) => Math.hypot(g[0] - x, g[1] - z) < 2.6) &&
+    !L.b.some((b) =>
+      city
+        ? Math.abs(b[1] - x) < b[3] / 2 + 1.2 && Math.abs(b[2] - z) < b[4] / 2 + 1.2
+        : Math.hypot(b[1] - x, b[2] - z) < Math.hypot(b[3], b[4]) / 2 + m,
+    ) &&
+    !L.trees.some((t) => Math.hypot(t[0] - x, t[1] - z) < 1.7);
+  const tree = (x, z, pine, s) => {
+    if (!free(x, z, pine ? 1.6 : 1.1) || L.trees.length > 150) return;
+    const i = E.prop(0, x, z, r() * 6, s);
+    L.trees.push([x, z, pine, s, i]);
+  };
+  for (const [x, z, q] of L.p4 || [])
+    for (let i = 0; i < q * 2.4; i++) {
+      const a = r() * 6.3,
+        d = q * Math.sqrt(r()) * 0.95;
+      tree(x + Math.cos(a) * d, z + Math.sin(a) * d, 1, 0.95 + r() * 0.6);
+    }
+  if (city) for (let i = 0; i < 9; i++) tree(i % 2 ? X1 - 2 : X0 + 2, Z0 + 4 + (i * (H - 8)) / 9, 0, 0.8 + r() * 0.3);
+  else {
+    for (let i = 0; i < 9 + N * 2; i++) tree(X(1), Z(0.02, 0.98), r() < 0.3 ? 1 : 0, 0.8 + r() * 0.5);
+    for (const b of L.b)
+      for (let i = 0; i < 2; i++) {
+        const a = r() * 6.3,
+          d = Math.hypot(b[3], b[4]) / 2 + 1.7 + r() * 2.5;
+        tree(b[1] + Math.cos(a) * d, b[2] + Math.sin(a) * d, 0, 0.75 + r() * 0.35);
+      }
+  }
+  for (let i = 0; i < (C.gas || 0); i++) {
+    const b = L.b[(i * 2 + 1) % L.b.length],
+      s = (b[1] > 30 ? -1 : 1) * (i >= L.b.length / 2 ? -1 : 1);
+    const x = b[1] + s * (b[3] / 2 + 2.6),
+      z = b[2] - b[4] / 2 - 1.2;
+    if (
+      x > X0 + 1 &&
+      x < X1 - 1 &&
+      Math.abs(rx(z) - x) > 2.4 &&
+      !L.gasAt.some((q) => Math.hypot(q[0] - x, q[1] - z) < 3) &&
+      !L.b.some((q) => q != b && Math.abs(q[1] - x) < q[3] / 2 + 1 && Math.abs(q[2] - z) < q[4] / 2 + 1)
+    ) {
+      const id = E.prop(5, x, z, 0, 1);
+      L.gasAt.push([x, z, id]);
+    }
+  }
+  for (let i = 0; i < (C.wild ? 0 : city ? 4 : Math.min(5, L.b.length + 1)); i++) {
+    const z = Z(city ? 0.05 : 0.3, 0.95),
+      s = r() < 0.5 ? -1 : 1;
+    E.prop(1, rx(z) + s * 2.7, z, city ? 0 : (r() - 0.5) * 0.3, 1);
+    L.cars.push([rx(z) + s * 2.7, z]);
+  }
+  // water: hydrants beside the road, ponds in the back country; on a dry call only one, far off at the bottom of the map
+  L.hyd = [];
+  const at = C.hydN === 0 ? [0.965] : city ? [0.1, 0.37, 0.64, 0.92] : [0.4, 0.84];
+  for (const f of at) {
+    let b = null,
+      bs = -9;
+    for (let i = 0; i < 24; i++) {
+      const z = Math.min(Z1 - 1.5, Z0 + H * f + ((i % 12) - 6) * (C.hydN === 0 ? 0.2 : 0.9)),
+        s = i < 12 ? -1 : 1,
+        x = rx(z) + s * 2.75;
+      let m = 9;
+      for (const q of L.b)
+        m = Math.min(
+          m,
+          Math.max(Math.abs(q[1] - x) - q[3] / 2, Math.abs(q[2] - z) - q[4] / 2) - (city ? 0.3 : 1),
+          city ? 9 : Math.abs(q[2] + q[4] / 2 + 1.4 - z) - 0.9,
+        );
+      for (const q of L.cars) m = Math.min(m, Math.hypot(q[0] - x, q[1] - z) - 2.6);
+      for (const q of L.trees) m = Math.min(m, Math.hypot(q[0] - x, q[1] - z) - 0.8);
+      if (m > bs) (bs = m), (b = [x, z]);
+    }
+    L.hyd.push(b);
+    if (C.wild) F(6, b[0], b[1], 2.5, 2.1, r() * 3, 1, 0.1);
+  }
+  E.ready();
+  for (const t of L.trees) E.leafy(t[4], t[2] ? 0.13 : 0.42);
+  L.b.forEach((b) => {
+    if (b.own) E.lightHouse(b[6], 0.95 * (C.early ? 0.35 + 0.65 * C.early : 1));
+  });
+  // people: inside the burning building, inside others, or lost out on the hills
+  L.folk = [];
+  const fk = C.folk || {},
+    inn = (b, n) => L.folk.push({ home: L.b.indexOf(b), n, x: b[1], z: b[2] });
+  if (fk.own) L.b.filter((b) => b.own).forEach((b, i, a) => inn(b, Math.max(1, Math.round(fk.own / a.length))));
+  if (fk.near) {
+    const q = L.b.filter((b) => !b.own).sort((p, q) => p[2] - q[2]);
+    for (let i = 0, k = fk.near; k > 0 && i < q.length; i++) {
+      inn(q[i], Math.min(k, 2));
+      k -= 2;
+    }
+  }
+  for (let i = 0; i < (fk.lost || 0); i++) {
+    let b = null,
+      bs = -1;
+    for (let q = 0; q < 200; q++) {
+      const x = X(4),
+        z = Z(0.3, 0.6);
+      if (!free(x, z, 2.5) || L.fires.some((f) => Math.hypot(f[0] - x, f[1] - z) < 13)) continue;
+      let m = 30;
+      for (const f of L.folk) m = Math.min(m, Math.hypot(f.x - x, f.z - z));
+      m += r() * 5;
+      if (m > bs) (bs = m), (b = [x, z]);
+    }
+    if (b) L.folk.push({ n: 1, x: b[0], z: b[1] });
+  }
+  const hw = (C.front || 0) * (C.early || 1) * (C.fires > 1 ? 0.75 : 1.05);
+  for (const O of L.opts) {
+    O.fires.forEach((f, k) => {
+      const W = O.wind;
+      for (let d = 0; d <= hw; d += 1.3)
+        for (const s of d ? [-1, 1] : [1]) {
+          const bow = d * d * 0.012,
+            x = f[0] - W[1] * d * s - W[0] * bow,
+            z = f[1] + W[0] * d * s - W[1] * bow;
+          if (
+            x < X0 + 0.5 ||
+            x > X1 - 0.5 ||
+            z < Z0 + 0.5 ||
+            z > Z1 - 3 ||
+            E.cellFuel(x, z) < 0.05 ||
+            L.b.some((b) => Math.hypot(b[1] - x, b[2] - z) < 13)
+          )
+            continue;
+          O.front.push([x, z, d * 0.32 + k * 6, k]);
+        }
+    });
+    O.front.sort((p, q) => p[2] - q[2]);
+  }
+  L.opts = L.opts.filter((O, i) => !i || O.front.length > 5);
+  const sum = L.opts.reduce((a, o) => a + o.p, 0);
+  let u = (C.roll ?? Math.random()) * sum;
+  L.pick = 0;
+  L.opts.forEach((o, i) => {
+    o.p /= sum;
+    if (u >= 0) L.pick = i;
+    u -= o.p * sum;
+  });
+  L.fires = L.opts.length ? L.opts[L.pick].fires : [];
+  L.front = L.opts.length ? L.opts[L.pick].front : [];
+  // too close to where it may start: nobody digs there
+  L.no = new Uint8Array(60 * 96);
+  for (const O of L.opts)
+    for (const p of O.front)
+      for (let z = Math.max(0, (p[1] - 6) | 0); z < Math.min(96, p[1] + 7); z++)
+        for (let x = Math.max(0, (p[0] - 6) | 0); x < Math.min(60, p[0] + 7); x++)
+          if (Math.hypot(x + 0.5 - p[0], z + 0.5 - p[1]) < 5.5) L.no[z * 60 + x] = 1;
+  return L;
+};

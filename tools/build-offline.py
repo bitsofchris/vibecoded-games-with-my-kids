@@ -40,7 +40,7 @@ LIBS = {
     },
 }
 SHELL = ['index.html', 'offline.js', 'site.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png']
-SKIP = re.compile(r'\.(md|txt)$|/(LICENSE|upstream-docs/.*)$|^docs/|^tools/')
+SKIP = re.compile(r'\.(md|txt)$|/(LICENSE|upstream-docs/.*)$|^docs/|^tools/|^[^/]+/dev/')
 CDN = re.compile(r'https://(?:cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com|esm\.sh)/[^\s"\'`)]+')
 FONTS = re.compile(r'https://fonts\.googleapis\.com/css2?\?[^\s"\')]+')
 

@@ -1,0 +1,80 @@
+# A whole session played with real touches on a 360x640 phone screen.
+#   python3 -m http.server 8123   (in the repo root), then   python3 firehouse/dev/touch-test.py
+# Every line prints what it checked; the last line must be: errors []
+import time,json,os
+URL=os.environ.get('URL','http://localhost:8123/firehouse/')
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    c=b.new_context(viewport={'width':360,'height':640},device_scale_factor=1,has_touch=True,is_mobile=True);pg=c.new_page();E=[]
+    pg.on('pageerror',lambda e:E.append(str(e)));pg.on('console',lambda m:E.append(m.text[:300]) if m.type=='error' and 'ERR_' not in m.text else None);pg.on('requestfailed',lambda r:None if 'fonts.g' in r.url else E.append('fail '+r.url[:90]))
+    pg.add_init_script("window.manual=1")
+    pg.goto(URL);pg.wait_for_function('window.game',timeout=60000);time.sleep(1.5)
+    print('fonts',pg.evaluate("[...document.fonts].map(f=>f.family+' '+f.weight+' '+f.status).filter((v,i,a)=>a.indexOf(v)==i).join('; ')"));pg.screenshot(path='/tmp/t0.png')
+    cdp=c.new_cdp_session(pg)
+    def T(t,x=0,y=0):cdp.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':x,'y':y}] if t!='touchEnd' else []})
+    W=lambda x,z:pg.evaluate(f'game.proj({x},game.E.groundAt({x},{z}),{z})')
+    J=lambda e:pg.evaluate(e)
+    tap=lambda x,z:(T('touchStart',*W(x,z)),T('touchEnd'))
+    st=lambda:J("[game.mode(),game.round&&game.round.t.toFixed(1),'$'+game.S.money,'crews '+game.S.crews.map(b=>b?b[0]:'-').join(''),'lv'+game.S.train,game.S.bays.map(b=>b?b.t+b.l:'-').join('/'),[...document.querySelectorAll('#tools button')].map(b=>b.innerText.replace(/\\n+/g,':')).join(' | '),game.round&&game.round.pay].join('  ')")
+    ready=lambda:pg.wait_for_function("game.mode()=='ready'")
+    def play(n=40):
+        for i in range(n):
+            J('game.step(60*5)')
+            if J('game.mode()')=='done':break
+        time.sleep(2.2)
+    J("window.$q=s=>document.querySelector(s)")
+    vis=lambda q:J(f"!!$q('{q}')&&$q('{q}').offsetParent!==null")
+    def go(id):
+        J('game.station()');pg.tap('#calls');pg.locator(f'[data-c="{id}"]').scroll_into_view_if_needed();pg.tap(f'[data-c="{id}"]');pg.tap('[data-go]');ready();J('game.step(20)')
+    print('new game',st());pg.tap('#calls');pg.tap('[data-c="1"]',force=True);print('locked call stays shut',J("$q('#sheet').hidden"));pg.tap('[data-close]')
+    pg.tap('#answer');pg.tap('[data-go]');ready();J('game.step(40)');b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*8)');pg.tap('#early');play();pg.screenshot(path='/tmp/t1.png');print('first call',st(),J("$q('#ct').textContent"),J("JSON.stringify(game.S.stars)"))
+    pg.tap('#next');print('next call opens',J("$q('#sheet h2').textContent"));pg.tap('#sheet [data-close]')
+    J('game.S.money=9000;game.station()');pg.tap('[data-w]');pg.tap('[data-w]');print('three crews, no fourth',J('game.S.crews.length'),vis('[data-w]'));pg.tap('[data-tr]');pg.tap('[data-b="0"]');pg.locator('[data-buy=plane]').scroll_into_view_if_needed();pg.tap('[data-buy=plane]',force=True);print('plane locked',J('game.S.bays[0]===null'));pg.tap('[data-buy=brush]');print('bought',st())
+    J('game.S.skip=5;game.station()');pg.tap('[data-r="0"]');pg.tap('[data-jump]');print('jumpers',J('game.S.crews.join()'));pg.tap('[data-r="0"]');pg.tap('[data-crew]');print('back',J('game.S.crews.join()'),J('game.S.money'))
+    J("game.S.crews=['crew','crew','jumpers'];game.S.train=2;game.S.bays=[{t:'brush',l:2},{t:'engine',l:2},{t:'heli',l:2},{t:'plane',l:1},{t:'heli',l:1},{t:'tender',l:1}];game.S.kit={foam:1}")
+    # the tanker plane and the second helicopter, by finger, on a real call
+    go(20);print('buttons',J("[...document.querySelectorAll('#tools button')].map(b=>{const r=b.getBoundingClientRect();return[r.width|0,r.height|0,r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight]}).slice(0,1)"),J("document.querySelectorAll('#tools button').length"));b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*4)');pg.tap('#early');J('game.step(60*12)');pl=J("game.round.units.find(u=>u.kind=='plane').id");pg.tap(f'[data-t={pl}]');A=J('game.L.area');z=(A[1]+A[3])/2-8;a,b=W(A[0]+8,z),W(A[2]-8,z);T('touchStart',*a)
+    for k in range(1,9):T('touchMove',a[0]+(b[0]-a[0])*k/8,a[1]+(b[1]-a[1])*k/8);J('game.step(2)')
+    T('touchEnd');print('plane on its way',J(f'!!game.round.{pl}.run'));n0=J('game.E.dropCount()');J('game.step(60*2)');J('game.step(50)');print('red line drops',J('game.E.dropCount()'));pg.screenshot(path='/tmp/t2.png')
+    hs=J("game.round.units.filter(u=>u.kind=='heli').map(u=>u.id)");pg.tap(f'[data-t={hs[1]}]');b=J('game.L.b[1]');tap(b[1],b[2]);print('second copter has the order',J(f'JSON.stringify(game.round.{hs[1]}.post)'),J(f'JSON.stringify(game.round.{hs[0]}.post)'));play(60);print('done',st());pg.screenshot(path='/tmp/t3.png')
+    # the forecast: three possible sides, and nobody can dig inside them
+    go(8);print('forecast',J("game.L.opts.map(o=>Math.round(o.p*100)+'%').join()"),'badges',J("[...document.querySelectorAll('#folk .odd')].filter(e=>!e.hidden).length"),J("$q('#phase').innerText"));pg.tap('[data-t=u0]');p=J('game.L.opts[0].front[0]');A=J('game.L.area');x0=max(A[0]+2,p[0]-9);a,b=W(x0,p[1]),W(min(A[2]-2,p[0]+9),p[1]);T('touchStart',*a)
+    for k in range(1,13):T('touchMove',a[0]+(b[0]-a[0])*k/12,a[1]);J('game.step(2)')
+    T('touchEnd');J('game.step(4)');print('row fits',J("[...document.querySelectorAll('#strip button,#strip b')].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().right<=innerWidth-4)"));print('drawn through the danger zone: points left inside',J("game.round.u0.jobs[0]?game.round.u0.jobs[0].p.filter(q=>game.round.tooHot(q[0],q[1])).length+' of '+game.round.u0.jobs[0].p.length:'no line'"));pg.screenshot(path='/tmp/t8.png')
+    picks=set()
+    for k in range(12):J('game.load(8)');time.sleep(.25);pg.wait_for_function("game.mode()=='ready'&&document.getElementById('boot').hidden");picks.add(J('game.L.pick'))
+    print('sides seen over 12 visits',picks);J('game.station()')
+    # orders by finger while everybody is busy
+    J("game.S.crews=['crew','crew'];game.S.bays=[{t:'brush',l:1},{t:'engine',l:1},{t:'heli',l:1}]");go(20);b=J('game.L.b[2]');tap(b[1],b[2]);J('game.step(60*3)');print('panel',J("(()=>{const b=document.querySelector('#bar').getBoundingClientRect(),o=[...document.querySelectorAll('#strip button,#strip b,#tell')].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect());return [b.height|0,o.every(r=>r.left>=0&&r.right<=innerWidth&&r.top>=b.top)]})()"));pg.screenshot(path='/tmp/t6.png');pg.tap('#early');J('game.step(60*9)')
+    ok=[]
+    for k in range(14):
+        id=['u0','u1','u2','u3'][k%4]
+        if J(f"game.mode()")!='play' or J(f"game.round.{id}.st")!='ok':continue
+        pg.tap(f'[data-t={id}]',force=True)
+        t=J(f"(()=>{{const u=game.round.{id},T=game.round.targets.filter(t=>t.k==1&&Math.hypot(t.x-u.x,t.z-u.z)<26&&(u.type!='engine'||game.round.roadGap(t.x,t.z)<18));const t=T[T.length*{(k*7%10)/10}|0];return t&&[t.x,t.y,t.z]}})()")
+        if not t:continue
+        x,y=pg.evaluate(f'game.proj({t[0]},{t[1]}+.5,{t[2]})');T('touchStart',x,y);T('touchEnd');c=J(f'JSON.stringify(game.round.{id}.cmd)');n=0
+        while n<420 and not J(f"(()=>{{const u=game.round.{id},a=u.aim||u.jobs&&u.jobs[0]&&u.jobs[0].aim;return !!((u.spray||u.wet)&&a&&Math.hypot(a[0]-{t[0]},a[2]-{t[2]})<6)}})()"):J('game.step(3)');n+=3
+        ok.append((id,round(n/60,2),c is not None and c!='null'));J('game.step(40)')
+    print('tapped a flame, seconds until water lands there',ok);pg.screenshot(path='/tmp/t7.png')
+    pg.tap('[data-t=u0]',force=True);J("game.round.u0.heat=0");A=J('game.L.area')
+    x,z=J("(()=>{let b=null,bs=-1;const A=game.L.area,u=game.round.u0;for(let z=A[1]+6;z<A[3]-4;z+=2)for(let x=A[0]+4;x<A[2]-4;x+=2){if(game.L.b.some(b=>Math.hypot(b[1]-x,b[2]-z)<9))continue;let d=99;for(const t of game.round.targets)d=Math.min(d,Math.hypot(t.x-x,t.z-z));const o=Math.hypot(u.x-x,u.z-z);if(o<8||o>34)continue;if(d>bs)bs=d,b=[x,z]}return b})()")
+    if J("game.mode()")=='play':
+        tap(x,z);J('game.step(2)');print('moved by finger mid-fight',J('JSON.stringify(game.round.u0.cmd)'),J("game.round.u0.jobs[0]&&game.round.u0.jobs[0].act"));J('game.step(60*4)');print('distance left',J(f'Math.hypot(game.round.u0.x-{x},game.round.u0.z-{z}).toFixed(1)'),J("document.querySelector('#tell').textContent"))
+    pg.tap('#back')
+    # people first in a city fire, with a crew sent by finger
+    go(13);f=J("(()=>{const f=game.round.folk.find(f=>game.L.b[f.home].own),b=game.L.b[f.home];return[f.sx,f.sy,f.n]})()");pg.tap('[data-t=u0]');T('touchStart',f[0],f[1]);T('touchEnd');n=0
+    while n<60*40 and J("game.round.folk.filter(f=>f.st=='out').length")==0:J('game.step(30)');n+=30
+    print('flats:',f[2],'people out after',n/60,'s');pg.screenshot(path='/tmp/t4.png');play(60);print('done',J("$q('#ct').textContent"),[x.strip() for x in J("[...document.querySelectorAll('#bill li')].map(l=>l.innerText.replace(/\\n/g,' '))")]);pg.screenshot(path='/tmp/t5.png');print('buttons on screen',J("(()=>{const r=$q('#next').getBoundingClientRect();return r.bottom<=innerHeight})()"))
+    # a lost hiker picked up by a brush truck
+    go(15);f=J('[game.L.folk[1].x,game.L.folk[1].z]');br=J("game.round.units.find(u=>u.type=='brush').id");pg.tap(f'[data-t={br}]');tap(*f);J('game.step(60*7)');print('hiker by truck',J('game.round.folk[1].st'));pg.tap('#back')
+    # replay pays half
+    m=J('game.S.money');s0=J('game.S.stars[0]');go(0);b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*8)');play();print('replay pay',J('game.S.money')-m,'of',J('game.round.pay'),'stars',s0,J('game.S.stars[0]'));J('game.station()')
+    # night shift
+    pg.tap('#calls');pg.locator('[data-night]').scroll_into_view_if_needed();pg.tap('[data-night]');print('shift',J("$q('#sheet .say').textContent"));pg.tap('[data-go]');ready();b=J('game.L.b[0]');pg.tap('[data-t=u0]');tap(b[1],b[2]);J('game.step(60*9)');play(70);print('shift result',J('game.mode()'),J("$q('#ct').textContent"),J("$q('#news').textContent"),J('JSON.stringify(game.S.shift)'));J('game.station()')
+    print('page never wider than the phone',J('document.documentElement.scrollWidth'))
+    J("game.S.money=555;game.S.stars={0:7,1:7,2:3,23:1};game.station()");go(24);J('game.round.goEarly?0:0');b=J('game.L.b[0]');tap(b[1],b[2]);J('game.round.goEarly();game.step(60*20)');print('busiest call: ms per step',J('(()=>{const a=performance.now();for(let i=0;i<300;i++)game.tick(1/60);return ((performance.now()-a)/300).toFixed(2)})()'),'flames',J('game.E.flames()'));pg.tap('#back')
+    for name,key,save in (('nine-crew version','firehouse.v3',{"money":300,"crews":["crew"]*5+["jumpers",None],"train":2,"bays":[{"t":"brush","l":3},{"t":"plane","l":1},None],"kit":{"saw":1,"torch":1},"next":13,"best":{"3":2}}),('bays version','firehouse.v2',{"money":300,"bays":[{"t":"crew","l":2},{"t":"brush","l":1},{"t":"jumpers","l":1},{"t":"crew","l":3},None],"kit":{"saw":1},"next":9,"best":{}}),('oldest','firehouse.v1',{"money":512,"gear":{"crew":2,"truck":2,"tank":1,"dozer":1,"heli":1,"plane":1},"next":6,"best":{}})):
+        J("localStorage.clear();localStorage.setItem('"+key+"',"+json.dumps(json.dumps(save))+")");pg.reload();pg.wait_for_function('window.game',timeout=60000);print('save from',name,st(),'chapters open',J('game.S.skip'))
+    print('errors',E)

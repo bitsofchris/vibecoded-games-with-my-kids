@@ -1,0 +1,91 @@
+# Firehouse
+
+A 3D firefighting game. You are the commander: tap a unit, tap a fire or a place, and it goes. Earn money, build your station, clear 25 calls in 5 chapters, then see how long you last on the night shift.
+
+Read this before changing the game. The repo's `AGENTS.md` still comes first.
+
+## Files
+
+No build step. `index.html` loads plain scripts in this order, and they share top-level names (no modules):
+
+| File | What it holds |
+| --- | --- |
+| `three.min.js` | three.js r160, the last line of versions with a plain-script build |
+| `engine.js` | Generated. Fire, water, breaking buildings and Box3D physics, as WebAssembly in base64. Never edit by hand |
+| `js/levels.js` | **Most tuning lives here.** Building types, units and prices, gear, chapters, the 25 calls, the night shift, old-save upgrades, and `buildCall`, which lays out a map |
+| `js/route.js` | Path finding round houses, trees and flames |
+| `js/round.js` | One call: the rules, orders, what each unit does by itself, the forecast, scoring and pay |
+| `js/core.js` | Element lookup, the save game, views into engine memory |
+| `js/sound.js` | All sound, made in code |
+| `js/scene.js` | three.js scene, ground painting, plants and wind, flames, smoke, models |
+| `js/game.js` | Input, drawing plans, the bottom panel, the station, the map of calls, the main loop |
+| `flame.jpg`, `smoke.png` | Made by the programs in `dev/art` |
+| `dev/` | Engine source, test bots, touch test. The game never loads it |
+
+`levels.js`, `route.js` and `round.js` must not touch the page: the bots run them in node.
+
+## How it works
+
+- **World:** 60 × 96 metres, x to the right, z down the screen. The whole call fits one fixed view.
+- **Fire:** a 90 × 144 grid with a real heat balance. Ground types: 0 bare, 1 lawn, 2 tall dry grass, 3 brush, 4 woods litter, 5 pasture, 6 water, 7 stubble.
+- **Forecast:** `buildCall` makes two or three possible fire fronts (`L.opts`) with odds. One is rolled on every visit (`L.pick`). Before the fire starts, only show the player `L.opts`, never the pick. Nobody can dig in `L.no`.
+- **Orders:** `round.send` (go there), `round.attack` (spray that until it is out), `round.protect` (dig round a home). An order interrupts everything. `u.cmd` holds it. When it is done, `choose` picks the next target.
+- **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
+- **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
+- **Difficulty:** `h` on each call, and `WK_` in `round.js` (how much weaker water gets as `h` rises). `AUTO` and `HIT` are how much water does when a unit aims alone and when the player picked the target.
+- **Saves:** `localStorage` keys `firehouse.v4` and `firehouse.sound`. If the shape changes, add a step that upgrades old saves. Never drop them.
+
+## What Chris has asked for
+
+Keep these when you change things:
+
+- Feel like a commander. Orders are obeyed at once and interrupt whatever a unit was doing.
+- One fixed view with no camera to move. Nothing covers the map: messages, countdown and bonus stay in the bottom panel.
+- Digging is for before the fire only, with a limit. During the fire it is all about water.
+- Up to three crews of three. One training upgrade improves all of them.
+- Every upgrade must be worth buying, and different calls should suit different tools.
+- A building that was already burning never counts against you.
+- Few random pop-up fires. Hot spots shrink and fade so you can see which matter.
+- Wind you can see: gusts bend grass and trees and carry embers.
+
+## Try it and test it
+
+From the repo root, `python3 -m http.server 8123`, then open `http://localhost:8123/firehouse/`.
+
+In the browser console, `game` gives you the running game: `game.S` (save), `game.round`, `game.load(8)` (call 9, counting from 0), `game.S.money=5000;game.station()`.
+
+```bash
+# a full session with real touches on a small phone screen; must end with: errors []
+python3 firehouse/dev/touch-test.py
+# pictures of any moment, in /tmp/t0.png and so on
+python3 firehouse/dev/shots.py 390 844 "await go(8,'crew:2:2 brush engine',{saw:1});tk(20)"
+```
+
+The bots need only node:
+
+```bash
+cd firehouse/dev/bots
+PACE=6 SLOP=.25 node campaign.js mixed     # a whole campaign with one wallet (also: crews, trucks, air, random)
+PACE=6 SLOP=.25 ./spread.sh                # five campaigns side by side, a few minutes
+node upgrades.js 3 4                       # what each upgrade is worth in chapter 3, four tries each
+node orders.js                             # do units do as they are told?
+node safety.js                             # do crews keep clear of the fire?
+node night-shift.js                        # how long the night shift lasts
+```
+
+`PACE` is seconds between orders and `SLOP` is how often the bot does something silly. 6 and .25 stand for an average player.
+
+Last measured, before some small easing of the first chapters: about 57 of 75 stars on average over a campaign. Orders to go somewhere: 106 of 106 followed. Orders to spray: 72 of 81 within 9 seconds, and the rest were mostly too hot to reach. Crews trapped in 30 hard calls: 0. Swings of 3 to 5 stars between runs are only luck.
+
+Everything so far was tested with bots and simulated touches in a software-rendered browser. Speed and feel on a real iPad have not been measured.
+
+## Changing the engine
+
+Only for new fire, water or physics behaviour. Sources are `dev/engine/engine.cpp` and `fire.inc`, and `dev/engine/build.sh` says what it needs. Functions marked `X` are what JavaScript can call, so never name a variable `X`. Rebuilding the current source gives exactly the current `engine.js`.
+
+## Ideas not built yet
+
+- A gentler mode for a six-year-old: less reading, no losing, slower fires.
+- Read the short briefings aloud.
+- More kinds of call: a boat fire, a school bus rescue, a forest camp at night.
+- A place to look at trophies and best times.

@@ -1277,12 +1277,6 @@ const landing = () => {
 };
 // what the water is aimed at: the exact spot on a wall, a roof or the ground under a point on the screen
 function aimSpray(e) {
-  // close to a glowing spot is good enough
-  for (const [i, h] of round.hearts.entries()) {
-    if (!h) continue;
-    const [x, y] = proj(h.x, h.y, h.z);
-    if (Math.hypot(x - e[0], y - e[1]) < 19) return [h.x, h.y, h.z, L.b[i][6]];
-  }
   rc.setFromCamera(new T3.Vector2((e[0] / cw) * 2 - 1, 1 - (e[1] / ch) * 2), cam);
   const o = rc.ray.origin,
     d = rc.ray.direction;
@@ -1302,76 +1296,128 @@ function aimSpray(e) {
   }
   return null;
 }
-// the ring that shows where your water lands: it lies flat on the ground, a wall or a roof, and nothing covers it
+// the circle: always right where the player points, always the same size. If the water cannot get there it turns pale,
+// and a dot shows where the water really lands
 let sight = null;
-const UP = new T3.Vector3(0, 1, 0),
-  NV = new T3.Vector3();
+const COARSE = matchMedia('(pointer: coarse)').matches,
+  disc = (a, b, c, o, order) => {
+    const m = new T3.Mesh(
+      new T3.RingGeometry(a, b, 72),
+      new T3.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, side: T3.DoubleSide }),
+    );
+    m.renderOrder = order;
+    m.frustumCulled = false;
+    return m;
+  },
+  mark = (...m) => {
+    const g = new T3.Group();
+    g.add(...m);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  };
+// what a new player should do next: { x, y, z, hold }, shown by the hand (and the circle, when it is about holding)
+function coach() {
+  if (mode != 'play' || !round.lit || finger) return null;
+  const f = round.folk.find((f) => f.st == 'in' && f.home !== undefined && round.state[f.home] == 2);
+  if (f && (S.spots || 0) < 3 && !round.crews.some((u) => u.rescue || (u.post && u.post.home == f.home))) {
+    const b = L.b[f.home];
+    return { x: b[1], y: E.groundAt(b[1], b[2]) + 2, z: b[2] };
+  }
+  const h = (S.spots || 0) < 3 && !round.crews.some((u) => u.rescue) && round.hearts.find((h) => h);
+  if (h) return { x: h.x, y: h.y, z: h.z, hold: 1, spot: 1 };
+  if (S.held > 1 || heldT > 1.5) return null;
+  const t = round.targets.filter((t) => t.k == 1).sort((a, b) => a.hd - b.hd)[0];
+  return t ? { x: t.x, y: t.y + 0.4, z: t.z, hold: 1 } : null;
+}
 function sightTick(dt) {
   if (!sight) {
-    sight = new T3.Group();
-    sight.add(flatRing(0.74, 1, '#0d2340', 0.75), flatRing(0.8, 0.94, '#ffffff', 1), flatRing(0, 0.17, '#0d2340', 0.75), flatRing(0, 0.11, '#ffffff', 1));
-    sight.children.forEach((m, i) => (m.renderOrder = 11 + i));
-    scene.add(sight);
+    sight = mark(disc(0, 0.97, '#bfe6ff', 0.14, 11), disc(0.86, 1, '#0d2340', 0.7, 12), disc(0.89, 0.97, '#ffffff', 1, 13), disc(0, 0.09, '#0d2340', 0.7, 14), disc(0, 0.055, '#ffffff', 1, 15));
+    sight.dot = mark(disc(0, 0.42, '#0d2340', 0.7, 14), disc(0, 0.3, '#6cc8ff', 1, 15));
     sight.hearts = [0, 1, 2, 3].map(() => {
-      const g = new T3.Group();
-      g.add(flatRing(0, 0.8, '#ff5a10', 0.9), flatRing(0, 0.45, '#ffc43a', 0.9), flatRing(0.78, 1, '#fff07a', 1));
-      scene.add(g);
+      const g = mark(disc(0, 0.86, '#ff5a10', 0.9, 9), disc(0, 0.5, '#ffc43a', 0.9, 9), disc(0.84, 1, '#fff07a', 1, 9), disc(1.06, 1.42, '#0d2340', 0.7, 16), disc(1.12, 1.36, '#5fe08a', 1, 17));
+      g.children[4].rotation.z = Math.PI / 2; // the green ring fills clockwise from the top
+      g.children[4].scale.x = -1;
       return g;
     });
   }
   const m1 = proj(30, 2, 48),
     m2 = proj(31, 2, 48),
     px = 1 / Math.max(1, m2[0] - m1[0]), // metres in one pixel: on a small screen the marks are drawn larger
-    p = mode == 'play' && round.lit && finger && finger.spray && landing(),
-    lay = (g, q, s) => {
-      g.quaternion.setFromUnitVectors(UP, NV.set(...q.n));
-      g.position.set(q.x + q.n[0] * 0.15, q.y + q.n[1] * 0.15, q.z + q.n[2] * 0.15);
+    R = (round.ringR = Math.max(19 * px, round.me.spread + 0.6)),
+    u = mode == 'play' && round.lit && finger && finger.spray && round.ground.find((o) => o.finger),
+    a = u && (u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim)),
+    c = !a && coach(),
+    lay = (g, x, y, z, s) => {
+      g.visible = true;
+      g.quaternion.copy(cam.quaternion);
+      g.position.set(x, y, z);
       g.scale.setScalar(s);
     };
-  sight.visible = !!p;
+  sight.visible = sight.dot.visible = false;
   const thin = smoke.material.uniforms.uThin,
     burns = round.hearts.some((h) => h); // a house on fire must stay in sight
-  thin.value += ((p ? 0.22 : burns ? 0.36 : 1) - thin.value) * Math.min(1, dt * 5);
-  if (p) {
-    lay(sight, p, p.i >= 0 ? Math.max(18 * px, Math.min(1.7, round.me.spread)) : round.me.spread + 0.6);
-    const c = p.i >= 0 && round.into == p.i ? '#5fe08a' : p.i >= 0 ? '#ffffff' : '#bfe6ff';
-    sight.children[1].material.color.set(c);
-    sight.children[3].material.color.set(c);
+  thin.value += ((a ? 0.22 : burns ? 0.36 : 1) - thin.value) * Math.min(1, dt * 5);
+  if (a) {
+    const l = u.land && round.t - u.landT < 0.3 ? u.land : null,
+      short = !u.cover && (!l || Math.hypot(l.x - a[0], l.y - a[1], l.z - a[2]) > 1.4),
+      col = u.cover ? '#5fe08a' : '#ffffff';
+    lay(sight, a[0], a[1], a[2], R);
+    sight.children[2].material.color.set(col);
+    sight.children[4].material.color.set(col);
+    sight.children[2].material.opacity = short ? 0.45 : 1;
+    if (short && l) lay(sight.dot, l.x, l.y + 0.1, l.z, Math.max(1, 9 * px));
+  } else if (c && c.hold) {
+    // showing how: the circle sits on the target, the hand holds below it
+    lay(sight, c.x, c.y, c.z, R * (1 + 0.05 * Math.sin(time * 6)));
+    sight.children[2].material.color.set('#ffffff');
+    sight.children[2].material.opacity = 1;
   }
   let k = 0;
-  const f = NV.set(0, 0, 1).applyQuaternion(cam.quaternion),
-    face = [f.x, f.y, f.z]; // the glowing spots always face the player
-  round.hearts.forEach((h, i) => {
+  round.hearts.forEach((h) => {
     if (!h || mode != 'play' || k > 3) return;
     const g = sight.hearts[k++],
-      on = round.into == i;
-    g.visible = true;
-    lay(g, { ...h, n: face }, Math.max(1.05, 13 * px) * (1 + 0.14 * Math.sin(time * (on ? 16 : 6))));
-    g.children[0].material.opacity = g.children[1].material.opacity = on ? 0.35 : 0.8 + 0.2 * Math.sin(time * 6);
-    if (Math.random() < dt * 9) puff(h.x + h.n[0] * 0.5, h.y, h.z + h.n[2] * 0.5, 0.5, 1.5, 1, on ? 0.6 : 0.45, on ? [0.9, 0.93, 0.96] : [0.22, 0.2, 0.19], on ? 0 : 1.1, 4);
+      on = h.cover > 0,
+      q = h.p,
+      j = on && !calm ? 0.1 + 0.16 * q : 0; // it shakes harder the closer it is to going out
+    h.sh = (h.sh ?? 1) + ((on ? 1.12 : 1) - (h.sh ?? 1)) * Math.min(1, dt * 10);
+    lay(g, h.x + Math.sin(time * 47) * j, h.y + Math.sin(time * 39 + 1) * j, h.z, Math.max(1.2, 13 * px) * h.sh * (on ? 1 : 1 + 0.1 * Math.sin(time * 6)));
+    // the glow shrinks while the green ring round it fills
+    const s = 1 - 0.55 * q;
+    for (let i = 0; i < 3; i++) g.children[i].scale.setScalar(s);
+    g.children[3].visible = g.children[4].visible = q > 0.01;
+    g.children[4].geometry.setDrawRange(0, Math.ceil(q * 72) * 6);
+    if (Math.random() < dt * (on ? 16 : 9)) puff(h.x + h.n[0] * 0.5, h.y, h.z + h.n[2] * 0.5, 0.5, 1.5, 1, on ? 0.5 : 0.45, on ? [0.9, 0.93, 0.96] : [0.22, 0.2, 0.19], on ? 0 : 1.1, 4);
     if (!on && Math.random() < dt * 14) chips3(h.x, h.y, h.z, 1, [1, 0.6, 0.15], 3, 0.22);
+    const step = Math.floor(q * 5);
+    if (on && step > (h.step || 0)) Snd.tone(330 + 70 * step);
+    h.step = step;
   });
   for (; k < 4; k++) sight.hearts[k].visible = false;
-  // say how a house fire is fought, until the player has done it a few times
-  const at = p && p.i >= 0 && round.hearts[p.i];
-  if (at && round.into == p.i) {
-    if ((intoT += dt) > 0.4 && !at.said) {
-      at.said = true;
-      pop('Right in!', at.x, at.y + 2.5, at.z, 1);
-      Snd.hiss();
-      Snd.tone(660);
-      if ((S.into || 0) < 9) S.into = (S.into || 0) + 1;
-    }
-  } else {
-    intoT = 0;
-    if (at && (offT += dt) > 0.7 && (S.into || 0) < 9) {
-      offT = -6;
-      tell(at.win ? 'The fire is inside. Aim for the glowing window!' : 'The fire is inside. Aim for the glowing spot on the roof!', 4);
+  const P = round.popped;
+  if (P) {
+    round.popped = null;
+    S.spots = Math.min(9, (S.spots || 0) + 1);
+    pop('Got it!', P.x, P.y + 1.5, P.z, 1);
+    for (let i = 0; i < 12; i++) puff(P.x + (Math.random() - 0.5) * 2, P.y, P.z + (Math.random() - 0.5) * 2, 1, 2.8, 1.5, 0.6, [0.92, 0.95, 0.98], 0.2, 5);
+    chips3(P.x, P.y, P.z, 26, [0.55, 0.85, 1], 9, 0.26);
+    Snd.hiss();
+    Snd.tone(784);
+    Snd.tone(1047, 0.09);
+    if (S.spots < 3 && round.hearts[P.i]) tell('Got it! Now find the next glowing spot', 3);
+    hintT = -3;
+  }
+  // say what to do, until the player has done it a few times
+  if ((S.spots || 0) < 3 && burns && (hintT += dt) > 0.6) {
+    const t = c && !c.hold ? 'People first! Tap the house to send your crew in' : c && c.spot ? 'Hold here. Put your circle over the glowing spot!' : a && !u.cover ? 'Move your circle over the glowing spot!' : a ? 'Keep it there!' : '';
+    if (t) {
+      hintT = -1.2;
+      tell(t, 2);
     }
   }
 }
-let intoT = 0,
-  offT = 0;
+let hintT = 0,
+  goWith = null;
 function soaked(x, z, i) {
   if (i >= 0) return [Math.min(1, E.dbg(2, L.b[i][6]) * 1.3), round.state[i] ? 1 : 0]; // a building: how wet its walls are, and whether it burns
   const R = round.me.spread;
@@ -1661,7 +1707,7 @@ function react(ev) {
       chipKey = '';
       const keep = toolList().includes(unit) ? unit : (round.ground.find((u) => u.flow) || round.units[0]).id;
       pick(keep);
-      tell((round.readyN ? `Ready! +$${round.ready}. ` : 'Here it comes! ') + 'HOLD on the fire!', S.held > 2 ? 5 : 9);
+      tell((round.readyN ? `Ready! +$${round.ready}. ` : 'Here it comes! ') + (S.held > 2 ? 'HOLD on the fire!' : COARSE && aiming() == 'above' ? 'HOLD just below the fire. Water lands in the circle!' : 'HOLD on the fire!'), S.held > 2 ? 5 : 9);
     } else if (e.k == 'spot') {
       pop('Ember!', e.x, 4, e.z);
       Snd.tone(494);
@@ -1702,7 +1748,7 @@ function react(ev) {
       Snd.tone(784, 0.2);
       if ((S.toldBox || 0) < 3) {
         S.toldBox = (S.toldBox || 0) + 1;
-        tell('Everyone is safe! Put it out fast for the bonus', 5);
+        if (S.held > 1) tell('Everyone is safe! Put it out fast for the bonus', 5);
       }
     } else if (e.k == 'leak') {
       pop('It got out!', 30, 8, 48, 1);
@@ -1853,10 +1899,13 @@ function folkHud() {
       return;
     }
     e.hidden = false;
-    const [x, y] = proj(b[1], E.groundAt(b[1], b[2]) + 0.4, b[2] + b[4] / 2 + 0.6),
+    // above the roof, where the player's hand never is
+    const [x, y] = proj(b[1], E.groundAt(b[1], b[2]) + roofAt(b, 0, 0), b[2]),
+      big = cw > 700 ? 1.5 : 1,
+      up = (round.folk.some((f) => f.st == 'in' && f.home == i) ? 76 : 52) * big,
       [f, h] = round.vital(i),
       u = e.querySelectorAll('u');
-    e.style.transform = `translate(${x - 26}px,${y + 5}px)`; // below the front wall, so that its windows stay in sight
+    e.style.transform = `translate(${Math.max(4, Math.min(cw - 72 * big, x - 34 * big))}px,${Math.max(TOP + 4, y - up)}px) scale(${big})`;
     u[0].style.transform = `scaleX(${h})`;
     u[0].style.background = h > 0.6 ? '#5fc14a' : h > 0.3 ? '#ffb81c' : '#ff3b1f';
     const o = (e.f = (e.f ?? f) + (f - (e.f ?? f)) * 0.08);
@@ -2185,7 +2234,7 @@ function brief(C) {
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p><p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${INTRO[C.id] ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
   $('sheet').dataset.i = '';
@@ -2267,6 +2316,22 @@ function sheet(i, room) {
   $('sheet').dataset.i = i;
   $('sheet').dataset.room = room ? 1 : '';
 }
+// ---------- a few pictures before a call that brings something new ----------
+let introN = 0;
+function intro(C, n, start) {
+  const P = INTRO[C.id],
+    p = P[n],
+    lift = p.hold && COARSE && aiming() == 'above';
+  introN = n;
+  $('sheet').call = C;
+  $('sheet').dataset.start = start ? 1 : '';
+  $('sheet').innerHTML =
+    `<div role="dialog" aria-label="How to: ${C.name}" class="brief intro"><div class="pic"><img src="intro/${p.pic}.jpg" alt="" width="720" height="460">` +
+    (p.at ? `<i class="${p.hold ? 'hold' : 'tap'}" style="left:${p.at[0]}%;top:${p.at[1]}%"><svg viewBox="0 0 64 64" style="margin-top:${lift ? '20.7cqw' : 0}">${$('hand').innerHTML}</svg></i>` : '') +
+    `</div><h2>${p.t}</h2><p class="say">${(lift && p.above) || p.say}</p><p class="pages">${P.map((_, i) => `<i class="${i == n ? 'on' : ''}"></i>`).join('')}</p>` +
+    `<button class="go" data-next="1">${n + 1 < P.length ? 'Next' : start ? "Let's go!" : 'Got it'}</button></div>`;
+  $('sheet').hidden = false;
+}
 // settings: how to aim with a finger
 function settings() {
   $('sheet').innerHTML =
@@ -2307,6 +2372,18 @@ $('sheet').onclick = (e) => {
     $('sheet').hidden = true;
     return;
   }
+  if (D.how) return intro($('sheet').call, 0);
+  if (D.next) {
+    const C = $('sheet').call,
+      start = !!$('sheet').dataset.start;
+    Snd.tone(520);
+    if (introN + 1 < INTRO[C.id].length) return intro(C, introN + 1, start);
+    if (!start) return brief(C);
+    (S.seen ??= {})[C.id] = 1;
+    save();
+    load(C, goWith);
+    return;
+  }
   if (D.aim) {
     S.aim = D.aim;
     save();
@@ -2326,7 +2403,9 @@ $('sheet').onclick = (e) => {
     }
     S.sent = { id: C.shiftNo ? 'n' + C.shiftNo : C.id, who: send };
     const at = (c) => send.filter((k) => k[0] == c).map((k) => +k.slice(1));
-    load(C, { crews: at('c'), bays: at('b') });
+    goWith = { crews: at('c'), bays: at('b') };
+    if (INTRO[C.id] && !(S.seen && S.seen[C.id])) return intro(C, 0, true);
+    load(C, goWith);
     return;
   }
   if (D.send) {
@@ -2813,14 +2892,15 @@ function draw() {
   mats.water.uniforms.uCam.value.copy(cam.position);
   const hd = $('hand'),
     // until the player has got the hang of it, the hand also shows where to hold during the fire
-    hf = mode == 'play' && round.lit && !finger && !(S.held > 1) && heldT < 1.5 && round.targets.filter((t) => t.k == 1).sort((a, b) => a.hd - b.hd)[0],
+    hf = coach(),
+    dn = hf && hf.hold && COARSE && aiming() == 'above' ? LIFT : 0,
     hs = (mode == 'ready' && !finger && demoP.length) || hf;
   hd.toggleAttribute('hidden', !hs);
   if (hs) {
     const f = (time * 0.55) % 1.25,
       q = hf ? [hf.x, hf.z] : demoP[Math.min(demoP.length - 1, (f * demoP.length) | 0)],
-      [x, y] = proj(q[0], E.groundAt(q[0], q[1]) + 0.6, q[1]);
-    hd.style.transform = `translate(${x - 17}px,${y - 3}px)`;
+      [x, y] = hf ? proj(hf.x, hf.y, hf.z) : proj(q[0], E.groundAt(q[0], q[1]) + 0.6, q[1]);
+    hd.style.transform = `translate(${x - 17}px,${y - 3 + dn}px)`;
     hd.classList.toggle('press', !!hf);
     hd.style.opacity = hf ? 1 : demoP.length > 2 ? (f > 1.05 ? 0 : 1) : f % 0.62 < 0.4 ? 1 : 0.55;
   }

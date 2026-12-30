@@ -103,7 +103,9 @@ self.Round = class {
       E.rooms(...this.rooms);
       this.hearts = L.b.map(() => null); // for each building that burns inside: the glowing spot
       this.into = -1;
-      this.intoWas = false;
+      this.boost = 0;
+      this.burst = 0;
+      this.popped = null;
     }
     this.saws = !!lv('saw');
     this.ringed = L.b.map(() => false);
@@ -498,7 +500,11 @@ self.Round = class {
     const M = this.me,
       n = Math.min(4, Math.ceil(M.mul)),
       y0 = this.E.groundAt(u.x, u.z) + y,
-      D = Math.hypot(x - u.x, z - u.z);
+      c = this.covering(u, x, h, z);
+    // the circle covers part of a glowing spot: the water finds its way in, the player does not have to be exact
+    u.cover = c;
+    if (c) ({ x, y: h, z } = this.hearts[c.i]);
+    const D = Math.hypot(x - u.x, z - u.z);
     u.land = streamHit(this, u.x, y0, u.z, x, h, z);
     u.landT = this.t;
     // the air slows the drops: throw a little further, so that they come down where the player points
@@ -520,7 +526,25 @@ self.Round = class {
   }
   // ---------- a fire inside a building ----------
   // Water on any wall or roof keeps that part from burning and slowly cools the rooms. Through the glowing spot, a window
-  // or the top of the roof, it works harder and is not held back. After a while the fire shows somewhere else.
+  // or the top of the roof, it works harder and is not held back. The more of the spot the player's circle covers, the
+  // faster it is beaten (p goes from 0 to 1, and never back). Then the fire shows somewhere else.
+  covering(u, x, y, z) {
+    let b = null;
+    this.hearts.forEach((H, i) => {
+      if (!H) return;
+      const c = this.coverOf(H, x, y, z);
+      if (c > (b ? b.c : 0) && this.canHit(u, H)) b = { i, c };
+    });
+    return b;
+  }
+  // how much of the spot the circle covers, 0 to 1, as the player sees it: measured across the line of sight
+  coverOf(H, x, y, z) {
+    const a = [x - H.x, y - H.y, z - H.z],
+      s = a[1] * 0.841 + a[2] * 0.54, // the camera looks down at 1 radian, from the south
+      d = Math.sqrt(Math.max(0, a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - s * s)),
+      r = this.ringR || this.me.spread + 0.6; // the page draws the circle a little larger on small screens
+    return Math.max(0, Math.min(1, (r + 0.7 - d) / (r * 0.5 + 0.7)));
+  }
   spotsOf(i) {
     const b = this.L.b[i],
       g = this.E.groundAt(b[1], b[2]),
@@ -543,22 +567,27 @@ self.Round = class {
     return Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z) < 1;
   }
   heartTick(dt) {
-    let into = -1;
+    let into = -1,
+      cover = 0;
     this.L.b.forEach((b, i) => {
       let H = this.hearts[i];
       if (this.state[i] != 2 || this.E.houseLit(b[6]) != 2) {
         this.hearts[i] = null;
         return;
       }
-      const by = this.ground.find((u) => u.finger && u.landT == this.t0 && u.land.i == i),
+      const by = this.ground.find((u) => u.finger && u.landT == this.t0 && u.cover && u.cover.i == i),
         s = this.me.shot,
-        near = (q) => Math.hypot(q.x - H.x, q.y - H.y, q.z - H.z) < 2;
-      if (H && ((by && near(by.land)) || (s && near(s)))) {
-        into = i;
-        H.left -= dt;
-        H.miss = 0;
+        hit = H && s && this.coverOf(H, s.x, s.y, s.z) > 0.3;
+      if (H) {
+        H.cover = by ? by.cover.c : hit ? 1 : 0;
+        if (H.cover) {
+          if (H.cover > cover) (into = i), (cover = H.cover);
+          H.p += (dt * H.cover * Math.pow(this.me.mul, 0.35)) / (hit ? 0.8 : 2.6);
+          H.miss = 0;
+        }
+        if (H.p >= 1) (this.popped = { x: H.x, y: H.y, z: H.z, i }), (this.burst = 0.6);
+        else if ((H.look -= dt) > 0) return;
       }
-      if (H && H.left > 0 && (H.look -= dt) > 0) return;
       let u = by,
         bd = 26;
       if (!u)
@@ -566,9 +595,9 @@ self.Round = class {
           const d = Math.hypot(o.x - b[1], o.z - b[2]);
           if (o.flow && o.st == 'ok' && d < bd) (bd = d), (u = o);
         }
-      if (H && H.left > 0) {
+      if (H && H.p < 1) {
         H.look = 0.5;
-        if (into == i || !u || this.canHit(u, H) || ++H.miss < 3) return;
+        if (H.cover || !u || this.canHit(u, H) || ++H.miss < 3) return;
       }
       const all = this.spotsOf(i),
         n = H ? H.no + 1 : i + (this.C.seed || 0),
@@ -581,14 +610,16 @@ self.Round = class {
           break;
         }
       }
-      if (!to && H) return void (H.left = 3);
-      this.hearts[i] = { ...(to || all[0]), left: 3.2, look: 0.5, miss: 0, no: n };
+      if (!to && H) to = H; // nowhere else to go: the same spot flares up again
+      this.hearts[i] = { ...(to || all[0]), p: H && H.p < 1 ? H.p : 0, cover: 0, look: 0.5, miss: 0, no: n };
     });
     this.into = into;
-    if (into >= 0 != this.intoWas) {
-      this.intoWas = into >= 0;
+    // a beaten spot lets the water right in for a moment: the orange bar drops by a step the player can see
+    const k = (this.burst = Math.max(0, this.burst - dt)) > 0 ? 9 : cover;
+    if (Math.abs(k - this.boost) > 0.05 || (!k && this.boost)) {
+      this.boost = k;
       const [kg, cap, grow] = this.rooms;
-      this.intoWas ? this.E.rooms(kg / 1.5, cap * 3, grow) : this.E.rooms(kg, cap, grow);
+      this.E.rooms(kg / (1 + 0.4 * k), cap * (1 + (k > 1 ? 7 : 2 * k)), grow);
     }
   }
   // the water blast: half a second of everything at one spot, thrown from the nearest hose
@@ -657,7 +688,8 @@ self.Round = class {
     const b = this.L.b[i],
       E = this.E;
     return [
-      Math.max(0, Math.min(1, Math.max(E.houseLit(b[6]) == 2 ? 0.15 + E.dbg(6, b[6]) * 0.85 : 0, E.dbg(5, b[6]) / 14))),
+      // the fire inside; once that is out, the last flames on the walls
+      E.houseLit(b[6]) == 2 ? Math.min(1, 0.1 + E.dbg(6, b[6]) * 0.95) : Math.min(0.2, E.dbg(5, b[6]) / 40),
       Math.max(0, 1 - E.damage(b[6]) / 0.55),
     ];
   }

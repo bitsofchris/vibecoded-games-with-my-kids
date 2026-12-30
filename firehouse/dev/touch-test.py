@@ -33,7 +33,8 @@ with sync_playwright() as p:
         # the dispatch page: tap these units, let the game fill the other places, and drive off
         for k in who:pg.tap(f'[data-send={k}]')
         for k in range(2):
-            if not J("$q('#sheet').hidden"):pg.tap('[data-go]')
+            if vis('[data-go]'):pg.tap('[data-go]')
+        while vis('[data-next]'):pg.tap('[data-next]')
         ready()
     def go(id,who=()):
         J('game.station()');pg.tap('#calls');pg.locator(f'[data-c="{id}"]').scroll_into_view_if_needed();pg.tap(f'[data-c="{id}"]');leave(who);J('game.step(20)')
@@ -107,7 +108,7 @@ with sync_playwright() as p:
         F=J("(()=>{const t=game.round.targets.filter(t=>t.k==1).sort((a,b)=>a.hd-b.hd)[0];return[...game.proj(t.x,t.y,t.z),t.x,t.z]})()");near=f"game.round.targets.filter(t=>t.k==1&&Math.hypot(t.x-{F[2]},t.z-{F[3]})<4).length";n0=J(near)
         T('touchStart',F[0],F[1]);J('game.step(60)');print('holding:',J("game.round.units.filter(u=>u.finger).map(u=>u.name+' '+game.status(u)).join()"))
         # the zoom bubble, then the other way to aim: the water lands above the finger
-        land="(()=>{const a=landing(),q=game.proj(a.x,a.y,a.z);return Math.round(q[1])})()";y0=J(land);J("game.S.aim='zoom'");J('game.step(20)');print('zoom bubble open',J('BUB.on==1'),'inside the screen',J('BUB.x-BUB.r>=0&&BUB.x+BUB.r<=innerWidth&&BUB.y-BUB.r>=0'),'rim shows wet',J('BUB.wet>0'));J("delete game.S.aim");J('game.step(20)');print('aim above: bubble gone',J('BUB.on==0'),'water moved up by',y0-J(land));J("game.S.aim='plain'");J('game.step(20)')
+        land="Math.round(game.proj(...sight.position.toArray())[1])";y0=J(land);J("game.S.aim='zoom'");J('game.step(20)');print('zoom bubble open',J('BUB.on==1'),'inside the screen',J('BUB.x-BUB.r>=0&&BUB.x+BUB.r<=innerWidth&&BUB.y-BUB.r>=0'),'rim shows wet',J('BUB.wet>0'));J("delete game.S.aim");J('game.step(20)');print('aim above: bubble gone',J('BUB.on==0'),'circle moved up by',y0-J(land));J("game.S.aim='plain'");J('game.step(20)')
         pg.dispatch_event('#blast','pointerdown');print('blast fired',J('game.round.me.wait>0'));J('game.step(60*3)');T('touchEnd');J('game.step(10)');print('flames there before and after',n0,J(near),'nobody left holding',J("game.round.units.every(u=>!u.finger)"));pg.dispatch_event('#blast','pointerdown');print('no second blast yet',J('!game.round.me.shot'))
         # with a helicopter chosen, holding hands the job to the nearest hose
         J("game.S.crews=['crew'];game.S.bays=[{t:'heli',l:1}]");go(5);J('game.step(5)');b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*2)');pg.tap('#early');J('game.step(60*4)');pg.tap('[data-k=heli]')

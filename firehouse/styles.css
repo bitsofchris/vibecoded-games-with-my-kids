@@ -497,9 +497,10 @@ h2,
   position: absolute;
   left: 0;
   top: 0;
-  width: 52px;
-  padding: 2px 4px;
-  border-radius: 7px;
+  transform-origin: 0 0;
+  width: 68px;
+  padding: 4px 6px;
+  border-radius: 9px;
   background: rgba(30, 16, 18, 0.82);
   display: grid;
   gap: 1px;
@@ -510,8 +511,8 @@ h2,
   gap: 3px;
 }
 #folk .hb svg {
-  width: 10px;
-  height: 10px;
+  width: 13px;
+  height: 13px;
   color: #fff;
   flex: none;
 }
@@ -520,7 +521,7 @@ h2,
 }
 #folk .hb s {
   flex: 1;
-  height: 5px;
+  height: 8px;
   border-radius: 3px;
   background: #0d0708;
   overflow: hidden;
@@ -1521,4 +1522,69 @@ h2,
 }
 #sheet .aims [aria-pressed='false'] {
   box-shadow: none;
+}
+
+/* ---------- picture pages before a call ---------- */
+.intro .pic {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #463045;
+}
+.intro .pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.intro .pic > i {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.intro .pic > i svg {
+  position: absolute;
+  width: 18.7cqw;
+  height: 18.7cqw;
+  left: -5.7cqw;
+  top: -1cqw;
+}
+.intro .tap svg {
+  animation: tapping 1.3s infinite;
+}
+.intro .hold svg {
+  animation: presshold 1s infinite;
+}
+@keyframes tapping {
+  0%,
+  100% {
+    translate: 0 3cqw;
+  }
+  45%,
+  60% {
+    translate: 0 0;
+    scale: 0.88;
+  }
+}
+.intro h2,
+.intro p {
+  text-align: center;
+}
+.intro .pages {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.intro .pages i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #7b6478;
+}
+.intro .pages i.on {
+  background: var(--gold);
+}
+.brief .how {
+  min-height: 46px;
+  color: #ffd85a;
 }

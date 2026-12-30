@@ -285,7 +285,7 @@ const LEVELS = [
     seed: 2101,
     goals: [['folk'], ['all'], ['own']],
     tip: 'crew',
-    say: 'The house is already burning, so losing it does not count. People first, then spray into the glowing window!',
+    say: 'The house is already burning, so losing it does not count. People first, then the fire!',
   },
   {
     name: 'Barn road',
@@ -1223,4 +1223,18 @@ self.buildCall = (E, C) => {
         for (let x = Math.max(0, (p[0] - 6) | 0); x < Math.min(60, p[0] + 7); x++)
           if (Math.hypot(x + 0.5 - p[0], z + 0.5 - p[1]) < 5.5) L.no[z * 60 + x] = 1;
   return L;
+};
+
+// ---------- picture pages before a call that brings something new (made by dev/intro-shots.py) ----------
+// at = where the hand points, in % of the picture. hold = it holds there, with the circle on the target
+const INTRO = {
+  0: [
+    { pic: 'tap', t: 'Tap the house', say: 'Your crew goes there and digs a ring to stop the fire.', at: [25, 38] },
+    { pic: 'spray', t: 'Hold to spray', say: 'The water lands in the circle. Put it on the fire!', above: 'The circle is just above your finger. Put it on the fire!', at: [60, 38], hold: 1 },
+  ],
+  2: [
+    { pic: 'people', t: 'People first!', say: 'Tap the house. Your crew runs in and gets everybody out.', at: [50, 38] },
+    { pic: 'glow', t: 'Then the glowing spot', say: 'Hold, and put your circle over it. It shakes, shrinks and goes out. Then find the next one!', at: [50, 38], hold: 1 },
+    { pic: 'bars', t: 'Watch the bars', say: 'Green is the house. Orange is the fire. Empty the orange one!' },
+  ],
 };

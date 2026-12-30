@@ -229,7 +229,7 @@ function load(n, go) {
       $('boot').hidden = true;
       $('acts').innerHTML = '';
       $('blast').hidden = !round.me.kg;
-      heldT = hose.told = 0;
+      heldT = hose.told = warmSaid = 0;
       fireNow = firePeak = 0;
       cam.clearViewOffset();
       group = false;
@@ -1394,6 +1394,36 @@ function sightTick(dt) {
     h.step = step;
   });
   for (; k < 4; k++) sight.hearts[k].visible = false;
+  // places about to catch fire: more and more smoke, a glow that grows, a red ring that fills. Water stops it
+  sight.warm ??= Array.from({ length: 8 }, () => {
+    const g = mark(disc(0, 1, '#ff4a10', 0.5, 6), disc(0, 0.5, '#ffc43a', 0.7, 7), disc(1.12, 1.5, '#0d2340', 0.55, 8), disc(1.18, 1.44, '#ff3b1f', 1, 9));
+    g.children[3].rotation.z = Math.PI / 2;
+    g.children[3].scale.x = -1;
+    return g;
+  });
+  const W = mode == 'play' ? round.warm : [];
+  sight.warm.forEach((g, i) => {
+    const w = W[i];
+    if (!w) return void (g.visible = false);
+    const q = w.p,
+      beat = calm ? 1 : 1 + 0.1 * q * Math.sin(time * (6 + 12 * q));
+    lay(g, w.x, w.y + 0.5, w.z, Math.max(0.75, 9 * px));
+    g.children[0].scale.setScalar((0.35 + 0.65 * q) * beat);
+    g.children[1].scale.setScalar((0.2 + 0.8 * q) * beat);
+    g.children[0].material.opacity = 0.25 + 0.5 * q;
+    g.children[3].geometry.setDrawRange(0, Math.ceil(q * 72) * 6);
+    if (Math.random() < dt * (3 + 9 * q)) puff(w.x, w.y + 0.6, w.z, 0.35 + 0.4 * q, 1.4 + q, 1.5, 0.25 + 0.35 * q, q < 0.35 ? [0.82, 0.82, 0.82] : [0.4, 0.37, 0.35], 0.6, 4);
+    if (q > 0.45 && Math.random() < dt * 14 * q) chips3(w.x, w.y + 0.3, w.z, 1, [1, 0.6, 0.15], 3, 0.18);
+  });
+  if (W.length > warmN && !a) Snd.tone(300);
+  warmN = W.length;
+  if (W.length && !a) {
+    if ((S.toldWarm || 0) < 4 && warmSaid < round.t) {
+      warmSaid = round.t + 12;
+      S.toldWarm = (S.toldWarm || 0) + 1;
+      tell(W[0].edge ? 'More fire is coming up at the edge. Spray the smoke before it lights!' : 'It dried out and is getting hot again. Spray it!', 4);
+    }
+  }
   const P = round.popped;
   if (P) {
     round.popped = null;
@@ -1417,6 +1447,9 @@ function sightTick(dt) {
   }
 }
 let hintT = 0,
+  fizzT = 0,
+  warmN = 0,
+  warmSaid = 0,
   goWith = null;
 function soaked(x, z, i) {
   if (i >= 0) return [Math.min(1, E.dbg(2, L.b[i][6]) * 1.3), round.state[i] ? 1 : 0]; // a building: how wet its walls are, and whether it burns
@@ -1716,7 +1749,11 @@ function react(ev) {
         S.toldSpot = (S.toldSpot || 0) + 1;
         tell('An ember is landing. Wet it before it catches', 5);
       }
-    } else if (e.k == 'fizzle') pop('Fizzled out!', e.x, 4, e.z, 1);
+    } else if (e.k == 'fizzle') {
+      // several at the edge at once: say it once
+      if (!e.brew || fizzT < time) pop('Fizzled out!', e.x, 4, e.z, 1);
+      if (e.brew) fizzT = time + 1.5;
+    }
     else if (e.k == 'wave') {
       pop(e.side < 0 ? 'Fire from the left!' : 'Fire from the right!', e.x, 5, e.z, 1);
       Snd.tone(440);
@@ -1726,7 +1763,7 @@ function react(ev) {
     } else if (e.k == 'surge') {
       if ((S.toldSurge || 0) < 2) {
         S.toldSurge = (S.toldSurge || 0) + 1;
-        tell('More fire is coming over the edge. Hold the line!', 4);
+        tell('More fire is coming up at the edge. Spray the smoke before it lights!', 4);
       }
     } else if (e.k == 'landed') {
       pop('Landed!', e.u.x, 5, e.u.z);

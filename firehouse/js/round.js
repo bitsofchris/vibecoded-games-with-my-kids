@@ -1,6 +1,7 @@
 let AUTO = self.AUTO_ || 0.25;
 const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
+const BREW = 4; // seconds of warning before more fire comes up at the edge
 self.Round = class {
   constructor(E, C, st) {
     if (self.AUTO_) AUTO = self.AUTO_;
@@ -58,6 +59,7 @@ self.Round = class {
     this.folk = L.folk.map((f) => ({ ...f, st: 'in', p: 0, air: 1, air0: C.air || (f.home === undefined ? 30 : 46) }));
     this.early = this.ready = 0;
     E.probeClear();
+    this.probed = false;
     E.knockReset();
     for (const O of L.opts) for (let i = 0; i < O.front.length; i += Math.ceil(O.front.length / 16)) E.probe(O.front[i][0], O.front[i][1]);
     {
@@ -76,7 +78,7 @@ self.Round = class {
         for (const f of L.front) {
           const x = f[0] + (W[0] / l) * g * 1.1,
             z = f[1] + (W[1] / l) * g * 1.1;
-          this.todo.push([x, z, f[2] + g * (self.GAP_ || 9), f[3], g]);
+          this.todo.push([x, z, f[2] + g * (self.GAP_ || 9) - BREW, f[3], g]);
         }
       this.todo.sort((a, b) => a[2] - b[2]);
       this.surges = G;
@@ -127,6 +129,8 @@ self.Round = class {
     this.smoke = null;
     this.jumps = [];
     this.land = [];
+    this.brew = []; // places at the edge where more fire is about to come up: the player sees it coming
+    this.warm = [];
     for (let i = 0, t = 9 + this.rnd() * 5; i < (this.C.embers || 0); i++) {
       this.jumps.push(t);
       t += (this.C.gap || 12) * (0.7 + this.rnd() * 0.6);
@@ -887,6 +891,20 @@ self.Round = class {
     for (const id of D) this[id].arc = 0;
     for (const id of ids) if (!D.includes(id)) this.send(id, { home: i });
     return { shared: true };
+  }
+  // every place that is about to catch fire (again), close ones joined: x, y, z, and how far along from 0 to 1
+  warming() {
+    const n = this.E.warms(),
+      d = new Float32Array(this.E.memory.buffer, this.E.warmData(), n * 4),
+      o = [],
+      add = (x, y, z, p, edge) => {
+        const c = o.find((c) => Math.hypot(c.x - x, c.z - z) < 3.4);
+        if (!c) o.push({ x, y, z, p, edge });
+        else if (p > c.p) Object.assign(c, { x, y, z, p, edge });
+      };
+    for (let i = 0; i < n; i++) add(d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3], 0);
+    for (const q of this.brew) add(q.x, this.E.groundAt(q.x, q.z), q.z, 1 - q.t / BREW, 1);
+    return o;
   }
   // glowing ground close together counts as one spot; the last number says how hot it still is, from 1 down to nothing
   hotSpots() {
@@ -1906,7 +1924,7 @@ self.Round = class {
     for (const q of this.land) {
       q.t -= dt;
       if (q.t <= 0) {
-        if (this.E.cellWet(q.x, q.z) > 0.8) ev.push({ k: 'fizzle', x: q.x, z: q.z });
+        if (this.E.cellWet(q.x, q.z) > 0.8 || this.E.dryFuel(q.x, q.z, 1.4) < 4) ev.push({ k: 'fizzle', x: q.x, z: q.z });
         else this.E.ignite(q.x, q.z, this.C.h > 8 ? 1.7 : 1.4);
       }
     }
@@ -1959,7 +1977,7 @@ self.Round = class {
     this.look2(ev);
     this.readyN = this.safe.filter((s, i) => s && !this.free[i]).length;
     this.ready = this.readyN * 15;
-    E.ignite(this.L.fires[0][0], this.L.fires[0][1], 1.6);
+    E.ignite(this.L.fires[0][0], this.L.fires[0][1], 1.6, 1);
     ev.push({ k: 'fire' });
   }
   // the sooner everyone is boxed in, and the more homes still stand, the more the clean-up is worth
@@ -2039,14 +2057,26 @@ self.Round = class {
       while (this.todo.length && this.todo[0][2] < this.ft) {
         const f = this.todo.shift();
         if (!f[4]) E.ignite(f[0], f[1], 1.1);
-        else if (!E.cellLit(f[0], f[1]) && E.cellFuel(f[0], f[1]) > 0.05 && !this.L.b.some((b, i) => this.toHome(i, f[0], f[1]) < 6))
-          E.ignite(f[0], f[1], 1.5);
+        else if (!E.cellLit(f[0], f[1]) && E.dryFuel(f[0], f[1], 1.5) > 3 && !this.L.b.some((b, i) => this.toHome(i, f[0], f[1]) < 6))
+          this.brew.push({ x: f[0], z: f[1], t: BREW });
         if (f[4] && f[4] != this.surge) {
           this.surge = f[4];
           ev.push({ k: 'surge', n: f[4], of: this.surges });
         }
-        if (!this.todo.length) E.probeClear();
       }
+      if (this.brew.length) {
+        for (const q of this.brew) {
+          q.t -= dt;
+          // sprayed in time, or burning already: nothing happens here
+          if (E.dryFuel(q.x, q.z, 1.5) < 4) {
+            if (!E.cellLit(q.x, q.z)) ev.push({ k: 'fizzle', x: q.x, z: q.z, brew: 1 });
+            q.t = -9;
+          } else if (q.t <= 0) E.ignite(q.x, q.z, 1.5);
+        }
+        this.brew = this.brew.filter((q) => q.t > 0);
+      }
+      if (!this.todo.length && !this.brew.length && !this.probed) (this.probed = true), E.probeClear();
+      this.warm = this.warming();
       if (this.later.length && !this.smoke && this.ft > this.later[0] - 8) {
         const q = this.counted.filter((i) => this.state[i] == 0 && E.damage(L.b[i][6]) < 0.2);
         if (q.length) (this.smoke = { i: q[(this.rnd() * q.length) | 0], t: 8 }), ev.push({ k: 'smoke', i: this.smoke.i });
@@ -2280,6 +2310,7 @@ self.Round = class {
     this.quiet = fire ? 0 : this.quiet + dt;
     if (
       !this.todo.length &&
+      !this.brew.length &&
       !this.land.length &&
       !this.later.length &&
       !this.smoke &&

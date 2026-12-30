@@ -244,7 +244,7 @@ X void pour(float x,float z,float vol){int a=x*IDX,b=z*IDX;for(int k=-7;k<=7;k++
 #include "fire.inc"
 static void fireReady(){po.assign(P.size(),Obj{1,0,TAIR,0,0,0,false,0});to_.assign(R_.size(),Obj{1,0,TAIR,0,0,0,false,0});for(size_t i=0;i<R_.size();i++)to_[i].w=R_[i].kind==0?.14f/dry_:0;in_.assign(H.size(),Inner{0,1,0,false,0,0});felled_.assign(R_.size(),0);wetHold=1;dr.clear();em.clear();
  for(size_t i=0;i<P.size();i++)if(H[P[i].bl].type==1&&P[i].mat==ROOF)po[i].w=0;
- for(int k=0;k<FZ;k++)for(int i=0;i<FX;i++)for(int q=0;q<4;q++)if(own[C(i*2+(q&1),k*2+(q>>1))]>=0){int c=k*FX+i;ft_[c]=0;fm[c]=fm0[c]=0;}live=true;makeLand();}
+ for(int k=0;k<FZ;k++)for(int i=0;i<FX;i++)for(int q=0;q<4;q++)if(own[C(i*2+(q&1),k*2+(q>>1))]>=0){int c=k*FX+i;ft_[c]=0;fm[c]=fm0[c]=fw_[c]=0;}live=true;makeLand();}
 X void step(float dt){nev=0;static float acc=0;for(size_t t=0;t<felled_.size();t++)if(felled_[t]>0&&R_[t].alive){felled_[t]+=dt;if(felled_[t]>2.6f){event(R_[t].pos,0,.8f);b3DestroyBody(R_[t].id);R_[t].alive=false;}}dropsStep(dt);embersStep(dt);acc+=dt;if(acc>=.05f){fireStep(acc*TS);acc=0;}
  float wet=0;for(int c=0;c<NC;c+=7)wet+=h[c];if(wet>0||maxS>0){int n=1+(int)(maxS*dt*IDX/.62f);if(n>4)n=4;for(int s=0;s<n;s++)waterSub(dt/n);if(wet<=0)maxS=0;froth(dt);for(int c=0;c<NC;c++)if(h[c]>0&&ft_[(c/NX/2)*FX+(c%NX)/2]!=6)h[c]=fmaxf(0,h[c]-dt*(.0035f+h[c]*.25f));}
  pull();b3World_Step(world,dt,3);pull();stress(dt);pull();for(size_t i=0;i<H.size();i++)if(H[i].dirty)wallsOf(i);

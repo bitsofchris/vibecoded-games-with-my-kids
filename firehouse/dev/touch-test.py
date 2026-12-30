@@ -28,6 +28,7 @@ with sync_playwright() as p:
             if J('game.mode()')=='done':break
         time.sleep(2.2)
     J("window.$q=s=>document.querySelector(s)")
+    pg.add_init_script('window.$q=s=>document.querySelector(s)')  # again after a reload
     vis=lambda q:J(f"!!$q('{q}')&&$q('{q}').offsetParent!==null")
     def leave(who=()):
         # the dispatch page: tap these units, let the game fill the other places, and drive off
@@ -116,6 +117,10 @@ with sync_playwright() as p:
         # the settings page, then a fire inside a house: the ring on the wall, and the glowing spot
         J('delete game.S.aim;game.station()');pg.tap('#opts');a=J("document.querySelector('.aims [aria-pressed=true]').dataset.aim");pg.tap('[data-aim=plain]');print('aim at first',a,'after a tap',J('game.S.aim'),'saved',J("JSON.parse(localStorage['firehouse.v4']).aim"));pg.tap('#sheet [data-close]')
         J("game.S.crews=['crew'];game.S.bays=[];game.S.me={power:1}");go(2);J('game.step(5)');b=J('game.L.b.find(b=>b.own)');tap(b[1],b[2]);J('for(let i=0;i<60*9;i++)game.tick(1/60)')
-        hz='game.round.hearts.find(h=>h)';w=J(f'(()=>{{const b=game.L.b.find(b=>b.own),w=toWorld(b,0,b[4]/2);return game.proj(w[0],game.E.groundAt(b[1],b[2])+1.4,w[1])}})()');heat='game.E.dbg(6,game.L.b.find(b=>b.own)[6])'
-        T('touchStart',*w);J('game.step(50)');print('spraying the wall: ring is on a building',J('landing().i>=0&&sight.visible'));T('touchEnd');J('game.step(5)');q=J(f'(()=>{{const h={hz};return game.proj(h.x,h.y,h.z)}})()');a=J(heat);T('touchStart',*q);J('game.step(60)');print('spraying the glowing spot: right in',J('game.round.into>=0'),'the fire inside goes down',a>J(heat));T('touchEnd');J('game.station()')
+        own='game.L.b.findIndex(b=>b.own)';hz=f'game.round.bigJet(game.round.u0,{own})';w=J(f'(()=>{{const b=game.L.b[{own}],w=toWorld(b,0,b[4]/2);return game.proj(w[0],game.E.groundAt(b[1],b[2])+1.4,w[1])}})()');heat=f'game.E.dbg(6,game.L.b[{own}][6])'
+        T('touchStart',*w);J('game.step(50)');print('spraying the wall: ring is on a building',J('landing().i>=0&&sight.visible'));T('touchEnd');J('game.step(5)');q=J(f'(()=>{{const h={hz};window.jet=h;return game.proj(h.x,h.y+round.jetLen(h)*.2,h.z)}})()');a=J(heat);f0=J('jet.f');T('touchStart',*q);J('game.step(70)');print('spraying the flames: water goes in',J('game.round.into>=0'),'they shrink',J('jet.f')<f0,'the fire inside goes down',a>J(heat));T('touchEnd');J('game.station()')
+        # the first lesson: a line drawn across the grass and right over the road. Only the grass is dug
+        J("game.S.bays=[];game.load(0)");ready();J('game.step(5)');L=J("(()=>{const l=firstLine(),r=game.L.rx(l[0][1]);return [game.proj(l[0][0],game.E.groundAt(...l[0]),l[0][1]),game.proj(r+7,game.E.groundAt(r+7,l[0][1]),l[0][1]),r,l[0][1],l[0][0]]})()");T('touchStart',*L[0])
+        for k in range(1,21):T('touchMove',L[0][0]+(L[1][0]-L[0][0])*k/20,L[0][1]+(L[1][1]-L[0][1])*k/20);J('game.step(2)')
+        T('touchEnd');J('for(let i=0;i<60*17&&!round.lit&&round.u0.jobs.length;i++)game.tick(1/60)');dug=J('round.u0.dug');print('line over the road: dug',round(dug,1),'of',round(L[2]+7-L[4],1),'m; road untouched',J(f"[-1,-.5,0,.5,1].every(d=>game.E.groundAt({L[2]}+d,{L[3]})>game.E.groundAt({L[2]}+d,{L[3]}+3)-.6)&&!round.L.wild"),'other side dug',J(f'game.E.cellFuel({L[2]}+4,{L[3]})==0'));pg.screenshot(path='/tmp/t10.png');J('game.station()')
     print('errors',E)

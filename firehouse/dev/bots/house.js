@@ -5,7 +5,7 @@ require('./player.js');
   const E = await require('./load.js')();
   for (const me of [{}, { power: 2, wide: 1 }])
     for (const n of process.argv[2] ? [+process.argv[2]] : [2, 10, 13])
-      for (const how of ['nobody', 'wall', 'roof', 'glow']) {
+      for (const how of ['nobody', 'wall', 'roof', 'jets']) {
         const st = B_('crew');
         st.me = me;
         const r = new Round(E, LEVELS[n], st);
@@ -20,22 +20,23 @@ require('./player.js');
           off = 0,
           seen = 0,
           moves = 0,
-          was = null;
+          was = null,
+          at = null;
         const g = E.groundAt(b[1], b[2]);
         while (t < 90 && r.state[i] != 3 && !(t > 1 && E.houseLit(b[6]) != 2)) {
           u.water = u.cap;
           u.heat = 0;
-          const H = r.hearts[i],
+          const H = (at = at && at.f > 0.08 ? at : r.bigJet(u, i)),
             w = toWorld(b, 0, b[4] / 2),
             q = how == 'wall' ? [w[0], g + 1.3, w[1]] : how == 'roof' ? [b[1], g + roofAt(b, 0, 0) - 0.2, b[2]] : H ? [H.x, H.y, H.z] : null;
           if (how != 'nobody' && q) r.hold('u0', ...q);
           r.tick(1 / 60);
           t += 1 / 60;
-          if (H && was && H.no != was) moves++;
-          if (H) was = H.no;
+          if (H && was && H != was) moves++;
+          if (H) was = H;
           if (u.land && q && how != 'nobody') (off += Math.hypot(u.land.x - q[0], u.land.y - q[1], u.land.z - q[2])), seen++;
         }
-        console.log(JSON.stringify(me), LEVELS[n].name.padEnd(16), how.padEnd(7), 'fire inside out after', t.toFixed(1), 's', 'state', r.state[i], 'damage', E.damage(b[6]).toFixed(2), 'ring off by', (off / (seen || 1)).toFixed(2), 'm, spot moved', moves);
+        console.log(JSON.stringify(me), LEVELS[n].name.padEnd(16), how.padEnd(7), 'fire inside out after', t.toFixed(1), 's', 'state', r.state[i], 'damage', E.damage(b[6]).toFixed(2), 'ring off by', (off / (seen || 1)).toFixed(2), 'm, went to the next flames', moves);
       }
   // real drops against the ring: open ground, then a wall and a roof
   const st = B_('crew'),

@@ -151,7 +151,7 @@ function pick(u, a) {
   if (a) act = a;
   press();
   const v = verb();
-  if (mode == 'ready' || !S['used_' + v]) tell(TELL[v], mode == 'ready' ? 99 : 5);
+  if (mode == 'ready' || !S['used_' + v]) tell(mode == 'ready' && v == 'dig' && L.sure ? 'Draw a line in front of the fire. Your crew digs it!' : TELL[v], mode == 'ready' ? 99 : 5);
   chips(true);
   demo();
 }
@@ -275,6 +275,18 @@ function demo() {
   else if (!round.prep0) b = L.b.find((b) => b.own) || b;
   const p = lost && U().kind == 'crew' ? [lost.x, lost.z] : [b[1], b[2]];
   demoP = [p, p];
+  const l1 = L.sure && firstLine();
+  if (l1) demoP = l1;
+}
+// the first lesson: a line right across the grass, between the fire and the home, from the edge to the road
+function firstLine() {
+  const b = L.b[0],
+    f = L.fires[0],
+    z = (f[1] + b[2] - b[4] / 2) / 2,
+    road = L.road.reduce((a, q) => (Math.abs(q[1] - z) < Math.abs(a[1] - z) ? q : a))[0],
+    x0 = L.area[0] + 0.5,
+    x1 = road - 0.8; // up to the edge of the road: nobody digs on it
+  return Array.from({ length: 28 }, (_, i) => [x0 + ((x1 - x0) * i) / 27, z]);
 }
 const TM = new T3.Matrix4(),
   TQ = new T3.Quaternion(),
@@ -391,6 +403,31 @@ const puff = (x, y, z, s, g, life, a, col, glow = 0, up = 3) => {
     v: (Math.random() * 4) | 0,
   });
 };
+// flames shooting out of windows and roofs (round.jets): out of the opening first, then up
+function jetFlames() {
+  const o = [];
+  round.jets.forEach((J, i) => {
+    (J || []).forEach((j, k) => {
+      if (j.f < 0.06) return;
+      const H = round.jetLen(j) * (1 + 0.12 * Math.sin(time * 7 + k * 2.1 + i)) * (j.cover ? 0.9 : 1),
+        w = (j.win ? 1.2 : 1.8) + j.f * (j.win ? 1.2 : 1.8),
+        ph = (i * 0.37 + k * 0.23) % 1,
+        at = (d, x, h, W, p) => o.push([j.x + j.n[0] * d + x, j.y - 0.35 + (j.win ? 0 : -0.3), j.z + j.n[2] * d, h, W, (ph + p) % 1, 1, 2]);
+      at(0.35, 0, H, w, 0);
+      at(0.75, -0.28 * w, H * 0.62, w * 0.75, 0.41);
+      at(0.8, 0.28 * w, H * 0.72, w * 0.75, 0.77);
+      // just broken through: a ball of fire rolls out
+      if (j.boom) at(1.3, 0, H * 1.35, w * 1.5, 0.2);
+    });
+    // behind the windows that still hold: a glow that comes and goes
+    if (J && J.heat > 0.25)
+      for (const [k, q] of J.glow.entries()) {
+        const g = J.heat * (0.55 + 0.45 * Math.sin(time * (5 + (k % 3)) + k * 1.7));
+        if (g > 0.2) o.push([q.x + q.n[0] * 0.12, q.y - 0.45, q.z + q.n[2] * 0.12, 0.7 + 0.5 * g, 0.8, (k * 0.31) % 1, 1, 2]);
+      }
+  });
+  return o;
+}
 function effects(dt) {
   time += dt;
   T_.value = time;
@@ -425,10 +462,21 @@ function effects(dt) {
       });
     }
   }
-  const n = E.flames(),
-    f = F32(E.flameData(), n * 8),
-    A = flames.geometry.attributes.aA,
-    B = flames.geometry.attributes.aB;
+  let n = E.flames(),
+    f = F32(E.flameData(), n * 8);
+  const A = flames.geometry.attributes.aA,
+    B = flames.geometry.attributes.aB,
+    X = jetFlames();
+  if (X.length) {
+    // sorted from far to near, like the engine's own
+    const all = [];
+    for (let i = 0; i < n; i++) all.push(f.slice(i * 8, i * 8 + 8));
+    all.push(...X);
+    all.sort((a, b) => a[2] - b[2]);
+    n = Math.min(900, all.length);
+    f = new Float32Array(n * 8);
+    for (let i = 0; i < n; i++) f.set(all[i], i * 8);
+  }
   for (let i = 0; i < n; i++) {
     const o = i * 8;
     A.array.set([f[o], f[o + 1], f[o + 2], f[o + 3]], i * 4);
@@ -1035,7 +1083,7 @@ function drawPlans() {
             hot: j.held || j.open,
             ring: !j.at && !j.open && isRing(j.p),
             ends: !isRing(j.p),
-            gap: u.kind == 'dozer' && u,
+            gap: u,
           });
       }
       // whose job is what: an outline in the unit's own colour round the home or the spot it was given
@@ -1221,7 +1269,7 @@ function drawPlans() {
           n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.7));
         for (let m = 0; m < n; m++) {
           const q = [a[0] + ((b[0] - a[0]) * m) / n, a[1] + ((b[1] - a[1]) * m) / n];
-          round.noBlade(l.gap, q[0], q[1]) ? run.push(q) : cut();
+          round.onRoad(q[0], q[1]) || (l.gap.kind == 'dozer' && round.noBlade(l.gap, q[0], q[1])) ? run.push(q) : cut();
         }
       }
       cut();
@@ -1320,12 +1368,19 @@ const COARSE = matchMedia('(pointer: coarse)').matches,
 function coach() {
   if (mode != 'play' || !round.lit || finger) return null;
   const f = round.folk.find((f) => f.st == 'in' && f.home !== undefined && round.state[f.home] == 2);
-  if (f && (S.spots || 0) < 3 && !round.crews.some((u) => u.rescue || (u.post && u.post.home == f.home))) {
+  if (f && (S.jets || 0) < 3 && !round.crews.some((u) => u.rescue || (u.post && u.post.home == f.home))) {
     const b = L.b[f.home];
     return { x: b[1], y: E.groundAt(b[1], b[2]) + 2, z: b[2] };
   }
-  const h = (S.spots || 0) < 3 && !round.crews.some((u) => u.rescue) && round.hearts.find((h) => h);
-  if (h) return { x: h.x, y: h.y, z: h.z, hold: 1, spot: 1 };
+  if ((S.jets || 0) < 3 && !round.crews.some((u) => u.rescue)) {
+    const T = round.ground.filter((u) => u.flow && u.st == 'ok');
+    for (let i = 0; i < L.b.length; i++) {
+      if (!round.jets[i]) continue;
+      T.sort((a, b) => Math.hypot(a.x - L.b[i][1], a.z - L.b[i][2]) - Math.hypot(b.x - L.b[i][1], b.z - L.b[i][2]));
+      const j = T[0] && round.bigJet(T[0], i);
+      if (j) return { x: j.x, y: j.y + round.jetLen(j) * 0.25, z: j.z, hold: 1, jet: 1, win: j.win };
+    }
+  }
   if (S.held > 1 || heldT > 1.5) return null;
   const t = round.targets.filter((t) => t.k == 1).sort((a, b) => a.hd - b.hd)[0];
   return t ? { x: t.x, y: t.y + 0.4, z: t.z, hold: 1 } : null;
@@ -1334,12 +1389,6 @@ function sightTick(dt) {
   if (!sight) {
     sight = mark(disc(0, 0.97, '#bfe6ff', 0.14, 11), disc(0.86, 1, '#0d2340', 0.7, 12), disc(0.89, 0.97, '#ffffff', 1, 13), disc(0, 0.09, '#0d2340', 0.7, 14), disc(0, 0.055, '#ffffff', 1, 15));
     sight.dot = mark(disc(0, 0.42, '#0d2340', 0.7, 14), disc(0, 0.3, '#6cc8ff', 1, 15));
-    sight.hearts = [0, 1, 2, 3].map(() => {
-      const g = mark(disc(0, 0.86, '#ff5a10', 0.9, 9), disc(0, 0.5, '#ffc43a', 0.9, 9), disc(0.84, 1, '#fff07a', 1, 9), disc(1.06, 1.42, '#0d2340', 0.7, 16), disc(1.12, 1.36, '#5fe08a', 1, 17));
-      g.children[4].rotation.z = Math.PI / 2; // the green ring fills clockwise from the top
-      g.children[4].scale.x = -1;
-      return g;
-    });
   }
   const m1 = proj(30, 2, 48),
     m2 = proj(31, 2, 48),
@@ -1356,7 +1405,7 @@ function sightTick(dt) {
     };
   sight.visible = sight.dot.visible = false;
   const thin = smoke.material.uniforms.uThin,
-    burns = round.hearts.some((h) => h); // a house on fire must stay in sight
+    burns = round.jets.some((j) => j); // a house on fire must stay in sight
   thin.value += ((a ? 0.22 : burns ? 0.36 : 1) - thin.value) * Math.min(1, dt * 5);
   if (a) {
     const l = u.land && round.t - u.landT < 0.3 ? u.land : null,
@@ -1373,27 +1422,22 @@ function sightTick(dt) {
     sight.children[2].material.color.set('#ffffff');
     sight.children[2].material.opacity = 1;
   }
-  let k = 0;
-  round.hearts.forEach((h) => {
-    if (!h || mode != 'play' || k > 3) return;
-    const g = sight.hearts[k++],
-      on = h.cover > 0,
-      q = h.p,
-      j = on && !calm ? 0.1 + 0.16 * q : 0; // it shakes harder the closer it is to going out
-    h.sh = (h.sh ?? 1) + ((on ? 1.12 : 1) - (h.sh ?? 1)) * Math.min(1, dt * 10);
-    lay(g, h.x + Math.sin(time * 47) * j, h.y + Math.sin(time * 39 + 1) * j, h.z, Math.max(1.2, 13 * px) * h.sh * (on ? 1 : 1 + 0.1 * Math.sin(time * 6)));
-    // the glow shrinks while the green ring round it fills
-    const s = 1 - 0.55 * q;
-    for (let i = 0; i < 3; i++) g.children[i].scale.setScalar(s);
-    g.children[3].visible = g.children[4].visible = q > 0.01;
-    g.children[4].geometry.setDrawRange(0, Math.ceil(q * 72) * 6);
-    if (Math.random() < dt * (on ? 16 : 9)) puff(h.x + h.n[0] * 0.5, h.y, h.z + h.n[2] * 0.5, 0.5, 1.5, 1, on ? 0.5 : 0.45, on ? [0.9, 0.93, 0.96] : [0.22, 0.2, 0.19], on ? 0 : 1.1, 4);
-    if (!on && Math.random() < dt * 14) chips3(h.x, h.y, h.z, 1, [1, 0.6, 0.15], 3, 0.22);
-    const step = Math.floor(q * 5);
-    if (on && step > (h.step || 0)) Snd.tone(330 + 70 * step);
-    h.step = step;
-  });
-  for (; k < 4; k++) sight.hearts[k].visible = false;
+  // the flames that come out of a building: steam where the water goes in, and a tone that climbs as they get smaller
+  if (mode == 'play')
+    for (const J of round.jets)
+      for (const j of J || []) {
+        const on = j.cover > 0;
+        // dark smoke pushes out hard just before the flames break through, and rolls off the top of big ones
+        if (!j.open && j.f > 0.08 && Math.random() < dt * 26) puff(j.x + j.n[0] * 0.5, j.y + 0.2, j.z + j.n[2] * 0.5, 0.6, 2.1, 1.3, 0.75, [0.1, 0.09, 0.09], 0.8, 5);
+        if (j.open && j.f > 0.3 && !on && Math.random() < dt * 9 * j.f) puff(j.x + j.n[0] * 0.8, j.y + round.jetLen(j) * 0.8, j.z, 0.9, 3.4, 2.2, 0.5, [0.12, 0.11, 0.11], 1.4, 3.5);
+        if (j.open && !j.win && Math.random() < dt * 16 * j.f) chips3(j.x, j.y + 1.5, j.z, 1, [1, 0.62, 0.18], 7, 0.16);
+        if (j.f > 0.08 && Math.random() < dt * (on ? 22 : 5))
+          puff(j.x + j.n[0] * 0.7, j.y + 0.3, j.z + j.n[2] * 0.7, 0.5, 1.7, 1.1, on ? 0.55 : 0.4, on ? [0.92, 0.95, 0.98] : [0.2, 0.18, 0.17], on ? 0 : 1.1, 4);
+        if (on && Math.random() < dt * 20) chips3(j.x + j.n[0] * 0.4, j.y, j.z + j.n[2] * 0.4, 1, [0.6, 0.85, 1], 4, 0.2);
+        const step = 5 - Math.ceil(j.f * 5);
+        if (on && step > (j.step ?? 9)) Snd.tone(330 + 70 * step);
+        j.step = step;
+      }
   // places about to catch fire: more and more smoke, a glow that grows, a red ring that fills. Water stops it
   sight.warm ??= Array.from({ length: 8 }, () => {
     const g = mark(disc(0, 1, '#ff4a10', 0.5, 6), disc(0, 0.5, '#ffc43a', 0.7, 7), disc(1.12, 1.5, '#0d2340', 0.55, 8), disc(1.18, 1.44, '#ff3b1f', 1, 9));
@@ -1427,19 +1471,19 @@ function sightTick(dt) {
   const P = round.popped;
   if (P) {
     round.popped = null;
-    S.spots = Math.min(9, (S.spots || 0) + 1);
+    S.jets = Math.min(9, (S.jets || 0) + 1);
     pop('Got it!', P.x, P.y + 1.5, P.z, 1);
     for (let i = 0; i < 12; i++) puff(P.x + (Math.random() - 0.5) * 2, P.y, P.z + (Math.random() - 0.5) * 2, 1, 2.8, 1.5, 0.6, [0.92, 0.95, 0.98], 0.2, 5);
     chips3(P.x, P.y, P.z, 26, [0.55, 0.85, 1], 9, 0.26);
     Snd.hiss();
     Snd.tone(784);
     Snd.tone(1047, 0.09);
-    if (S.spots < 3 && round.hearts[P.i]) tell('Got it! Now find the next glowing spot', 3);
+    if (S.jets < 3 && round.jets[P.i]) tell('Got it! Now the next big flames', 3);
     hintT = -3;
   }
   // say what to do, until the player has done it a few times
-  if ((S.spots || 0) < 3 && burns && (hintT += dt) > 0.6) {
-    const t = c && !c.hold ? 'People first! Tap the house to send your crew in' : c && c.spot ? 'Hold here. Put your circle over the glowing spot!' : a && !u.cover ? 'Move your circle over the glowing spot!' : a ? 'Keep it there!' : '';
+  if ((S.jets || 0) < 3 && burns && (hintT += dt) > 0.6) {
+    const t = c && !c.hold ? 'People first! Tap the house to send your crew in' : c && c.jet ? (c.win ? 'Hold here. Spray the flames shooting out of the window!' : 'Hold here. Spray the flames shooting out of the roof!') : a && !u.cover ? 'Aim at the big flames shooting out!' : a ? 'Keep going, they are getting smaller!' : '';
     if (t) {
       hintT = -1.2;
       tell(t, 2);
@@ -1679,6 +1723,15 @@ function react(ev) {
     } else if (e.k == 'lost') {
       pop(e.own ? 'Burned down' : 'Lost', b[1], y, b[2]);
       shake = calm ? 0 : 0.25;
+    } else if (e.k == 'burst') {
+      // the window breaks, or the roof burns through
+      const j = e.j;
+      chips3(j.x + j.n[0] * 0.5, j.y + 0.5, j.z + j.n[2] * 0.5, 16, j.win ? [0.8, 0.92, 1] : [0.35, 0.2, 0.12], 8, 0.22);
+      chips3(j.x + j.n[0] * 0.5, j.y + 0.5, j.z + j.n[2] * 0.5, 14, [1, 0.6, 0.15], 8, 0.2);
+      for (let i = 0; i < 6; i++) puff(j.x + j.n[0], j.y + 0.8 + Math.random(), j.z + j.n[2], 1, 3, 1.6, 0.6, [0.14, 0.12, 0.12], 1, 4);
+      Snd.tone(j.win ? 1320 : 150);
+      Snd.tone(j.win ? 1760 : 110, 0.05);
+      Snd.hiss();
     } else if (e.k == 'wind') {
       pop('Wind shift!', 30, 8, 30, 1);
       $('wind').classList.add('now');
@@ -1939,7 +1992,7 @@ function folkHud() {
     // above the roof, where the player's hand never is
     const [x, y] = proj(b[1], E.groundAt(b[1], b[2]) + roofAt(b, 0, 0), b[2]),
       big = cw > 700 ? 1.5 : 1,
-      up = (round.folk.some((f) => f.st == 'in' && f.home == i) ? 76 : 52) * big,
+      up = (round.folk.some((f) => f.st == 'in' && f.home == i) ? 76 : round.jets[i] ? 84 : 52) * big, // clear of the flames on the roof
       [f, h] = round.vital(i),
       u = e.querySelectorAll('u');
     e.style.transform = `translate(${Math.max(4, Math.min(cw - 72 * big, x - 34 * big))}px,${Math.max(TOP + 4, y - up)}px) scale(${big})`;
@@ -2271,7 +2324,7 @@ function brief(C) {
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${INTRO[C.id] ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
   $('sheet').dataset.i = '';
@@ -2354,9 +2407,18 @@ function sheet(i, room) {
   $('sheet').dataset.room = room ? 1 : '';
 }
 // ---------- a few pictures before a call that brings something new ----------
-let introN = 0;
+let introN = 0,
+  introP = [];
+// the pages for this call: all of them, or (fresh) only what this player has not seen yet
+function pages(C, fresh) {
+  const seen = S.seen || {},
+    truck = (C.burn || C.kind == 'house') && (fresh ? goWith.bays : S.bays.map((b, i) => i)).some((i) => S.bays[i] && ['brush', 'engine'].includes(S.bays[i].t)),
+    P = INTRO[C.id] && !(fresh && seen[C.id] >= (INTRO_V[C.id] || 1)) ? [...INTRO[C.id]] : [];
+  if (truck && !(fresh && seen.roof)) P.splice(P.length > 2 ? 2 : P.length, 0, INTRO.roof);
+  return P;
+}
 function intro(C, n, start) {
-  const P = INTRO[C.id],
+  const P = introP,
     p = P[n],
     lift = p.hold && COARSE && aiming() == 'above';
   introN = n;
@@ -2365,6 +2427,9 @@ function intro(C, n, start) {
   $('sheet').innerHTML =
     `<div role="dialog" aria-label="How to: ${C.name}" class="brief intro"><div class="pic"><img src="intro/${p.pic}.jpg" alt="" width="720" height="460">` +
     (p.at ? `<i class="${p.hold ? 'hold' : 'tap'}" style="left:${p.at[0]}%;top:${p.at[1]}%"><svg viewBox="0 0 64 64" style="margin-top:${lift ? '20.7cqw' : 0}">${$('hand').innerHTML}</svg></i>` : '') +
+    (p.line
+      ? `<b class="wind" style="left:${(p.line[0] + p.line[1]) / 2}%;top:${p.line[2] - 17}%">${'<svg viewBox="0 0 40 24"><path d="M5 5l15 13L35 5"/></svg>'.repeat(3)}</b><s class="cut" style="left:${p.line[0]}%;width:${p.line[1] - p.line[0]}%;top:${p.line[2]}%"><u></u></s><i class="draw" style="--a:${p.line[0]}%;--b:${p.line[1]}%;top:${p.line[2]}%"><svg viewBox="0 0 64 64">${$('hand').innerHTML}</svg></i>`
+      : '') +
     `</div><h2>${p.t}</h2><p class="say">${(lift && p.above) || p.say}</p><p class="pages">${P.map((_, i) => `<i class="${i == n ? 'on' : ''}"></i>`).join('')}</p>` +
     `<button class="go" data-next="1">${n + 1 < P.length ? 'Next' : start ? "Let's go!" : 'Got it'}</button></div>`;
   $('sheet').hidden = false;
@@ -2409,14 +2474,19 @@ $('sheet').onclick = (e) => {
     $('sheet').hidden = true;
     return;
   }
-  if (D.how) return intro($('sheet').call, 0);
+  if (D.how) {
+    introP = pages($('sheet').call);
+    return intro($('sheet').call, 0);
+  }
   if (D.next) {
     const C = $('sheet').call,
       start = !!$('sheet').dataset.start;
     Snd.tone(520);
-    if (introN + 1 < INTRO[C.id].length) return intro(C, introN + 1, start);
+    if (introN + 1 < introP.length) return intro(C, introN + 1, start);
     if (!start) return brief(C);
-    (S.seen ??= {})[C.id] = 1;
+    S.seen ??= {};
+    if (INTRO[C.id]) S.seen[C.id] = INTRO_V[C.id] || 1;
+    if (introP.includes(INTRO.roof)) S.seen.roof = 1;
     save();
     load(C, goWith);
     return;
@@ -2441,7 +2511,8 @@ $('sheet').onclick = (e) => {
     S.sent = { id: C.shiftNo ? 'n' + C.shiftNo : C.id, who: send };
     const at = (c) => send.filter((k) => k[0] == c).map((k) => +k.slice(1));
     goWith = { crews: at('c'), bays: at('b') };
-    if (INTRO[C.id] && !(S.seen && S.seen[C.id])) return intro(C, 0, true);
+    introP = pages(C, true);
+    if (introP.length) return intro(C, 0, true);
     load(C, goWith);
     return;
   }

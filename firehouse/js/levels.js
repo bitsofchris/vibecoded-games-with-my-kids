@@ -254,7 +254,8 @@ const LEVELS = [
     seed: 31,
     goals: [['one'], ['time', 60], ['trees', 5]],
     tip: 'crew',
-    say: 'Tap the home so the crew digs a ring. When the fire comes, hold your finger on it to spray!',
+    sure: 1, // the first lesson: the fire always starts upwind of the home, so that a line in front of it works
+    say: 'Draw a line in front of the fire so your crew digs up the grass. Then hold your finger on the flames to spray!',
   },
   {
     name: 'Back fence',
@@ -1204,7 +1205,7 @@ self.buildCall = (E, C) => {
     });
     O.front.sort((p, q) => p[2] - q[2]);
   }
-  L.opts = L.opts.filter((O, i) => !i || O.front.length > 5);
+  L.opts = L.opts.filter((O, i) => !i || (O.front.length > 5 && !C.sure));
   const sum = L.opts.reduce((a, o) => a + o.p, 0);
   let u = (C.roll ?? Math.random()) * sum;
   L.pick = 0;
@@ -1227,14 +1228,19 @@ self.buildCall = (E, C) => {
 
 // ---------- picture pages before a call that brings something new (made by dev/intro-shots.py) ----------
 // at = where the hand points, in % of the picture. hold = it holds there, with the circle on the target
+// line = the hand draws from here to there, and arrows show the wind blowing towards it
+// v: raise it when the pages change so much that everybody should see them again
+const INTRO_V = { 0: 2, 2: 2 };
 const INTRO = {
   0: [
-    { pic: 'tap', t: 'Tap the house', say: 'Your crew goes there and digs a ring to stop the fire.', at: [25, 38] },
-    { pic: 'spray', t: 'Hold to spray', say: 'The water lands in the circle. Put it on the fire!', above: 'The circle is just above your finger. Put it on the fire!', at: [60, 38], hold: 1 },
+    { pic: 'dig', t: 'Dig a fire line', say: 'Wind blows the fire at the house. Draw a line in front of it. Your crew digs up the grass!', line: [4, 60, 53] },
+    { pic: 'spray', t: 'Then hold to spray', say: 'Dirt does not burn, so the line holds the fire back for a while. Put your circle on the flames before they jump across!', above: 'The dirt holds the fire back for a while. Put your circle on the flames! It is just above your finger.', at: [14, 38], hold: 1 },
   ],
   2: [
     { pic: 'people', t: 'People first!', say: 'Tap the house. Your crew runs in and gets everybody out.', at: [50, 38] },
-    { pic: 'glow', t: 'Then the glowing spot', say: 'Hold, and put your circle over it. It shakes, shrinks and goes out. Then find the next one!', at: [50, 38], hold: 1 },
+    { pic: 'jets', t: 'Shoot the big flames', say: 'Fire shoots out of the windows. Hold your circle on the biggest flames until they go out. Then the next ones!', at: [50, 38], hold: 1 },
     { pic: 'bars', t: 'Watch the bars', say: 'Green is the house. Orange is the fire. Empty the orange one!' },
   ],
+  // shown the first time a truck goes to a burning building
+  roof: { pic: 'roof', t: 'Trucks shoot the roof', say: 'A truck sprays from high up. Aim at the flames coming out of the roof! Crews take the windows.', at: [50, 38], hold: 1 },
 };

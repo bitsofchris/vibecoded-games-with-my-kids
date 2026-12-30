@@ -1,6 +1,7 @@
 let AUTO = self.AUTO_ || 0.25;
 const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
+const CREW = self.CREW_ || 0.65; // a crew's hose in the player's hands, next to what a truck gives for the same flow
 const BREW = 4; // seconds of warning before more fire comes up at the edge
 self.Round = class {
   constructor(E, C, st) {
@@ -103,7 +104,7 @@ self.Round = class {
       E.roofEmbers(self.RG_ ? self.RG_(H0) : L.city ? 1 + H0 * 0.14 : H0 < 2 ? 1 : 1.4 + H0 * 0.24);
       this.rooms = town ? [150 * Math.sqrt(this.wk), (0.043 - H0 * (self.CP_ ?? 0.0013)) * (lv('foam') ? 1.45 : 1), 0.32] : [110, 0.14, 1];
       E.rooms(...this.rooms);
-      this.hearts = L.b.map(() => null); // for each building that burns inside: the glowing spot
+      this.jets = L.b.map(() => null); // for each building that burns inside: the flames that come out of its windows and roof
       this.into = -1;
       this.boost = 0;
       this.burst = 0;
@@ -503,11 +504,12 @@ self.Round = class {
   handJet(u, y, x, h, z, dt, d) {
     const M = this.me,
       n = Math.min(4, Math.ceil(M.mul)),
+      own = u.kind == 'crew' ? CREW : 1,
       y0 = this.E.groundAt(u.x, u.z) + y,
       c = this.covering(u, x, h, z);
-    // the circle covers part of a glowing spot: the water finds its way in, the player does not have to be exact
+    // the circle covers flames that come out of a building: the water finds its way in, the player does not have to be exact
     u.cover = c;
-    if (c) ({ x, y: h, z } = this.hearts[c.i]);
+    if (c) ({ x, y: h, z } = c.j);
     const D = Math.hypot(x - u.x, z - u.z);
     u.land = streamHit(this, u.x, y0, u.z, x, h, z);
     u.landT = this.t;
@@ -523,31 +525,74 @@ self.Round = class {
         ax,
         h,
         az,
-        ((u.flow * M.mul) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
+        ((u.flow * M.mul * own) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
         dt,
         M.spread + d * 0.03,
       );
   }
   // ---------- a fire inside a building ----------
-  // Water on any wall or roof keeps that part from burning and slowly cools the rooms. Through the glowing spot, a window
-  // or the top of the roof, it works harder and is not held back. The more of the spot the player's circle covers, the
-  // faster it is beaten (p goes from 0 to 1, and never back). Then the fire shows somewhere else.
+  // Water on any wall or roof keeps that part from burning and slowly cools the rooms. Water that goes in through an opening
+  // where the flames come out works harder and is not held back. f = how big the flames are there, 0 to 1. The player's water
+  // beats them down; when they are gone the rooms cool by a step, and after a while they come out again, smaller and
+  // smaller as it cools inside. Crews on the ground do best at the windows, trucks at the roof.
   covering(u, x, y, z) {
     let b = null;
-    this.hearts.forEach((H, i) => {
-      if (!H) return;
-      const c = this.coverOf(H, x, y, z);
-      if (c > (b ? b.c : 0) && this.canHit(u, H)) b = { i, c };
+    this.jets.forEach((J, i) => {
+      if (!J) return;
+      for (const j of J) {
+        if (j.f < 0.08) continue;
+        const c = this.coverOf(j, x, y, z) * this.suit(u, j);
+        if (c > (b ? b.c : 0.02) && this.canHit(u, j)) b = { i, j, c };
+      }
     });
     return b;
   }
-  // how much of the spot the circle covers, 0 to 1, as the player sees it: measured across the line of sight
-  coverOf(H, x, y, z) {
-    const a = [x - H.x, y - H.y, z - H.z],
-      s = a[1] * 0.841 + a[2] * 0.54, // the camera looks down at 1 radian, from the south
-      d = Math.sqrt(Math.max(0, a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - s * s)),
-      r = this.ringR || this.me.spread + 0.6; // the page draws the circle a little larger on small screens
+  suit(u, j) {
+    return u.kind == 'truck' ? (j.win ? 0.65 : 1) : j.win ? 1 : 0.5;
+  }
+  // how long the flames are that come out here, in metres
+  jetLen(j) {
+    return (j.win ? 1.4 + 4 * j.f : 1.8 + 5.2 * j.f) * (0.5 + 0.5 * Math.min(1, j.f * 4));
+  }
+  // how much of these flames the circle covers, 0 to 1, as the player sees it: measured across the line of sight, and
+  // anywhere between the opening and half way up counts
+  coverOf(j, x, y, z) {
+    const r = this.ringR || this.me.spread + 0.6, // the page draws the circle a little larger on small screens
+      h = this.jetLen(j) * 0.55;
+    let d = 99;
+    for (let k = 0; k < 4; k++) {
+      const a = [x - j.x, y - j.y - (h * k) / 3, z - j.z],
+        s = a[1] * 0.841 + a[2] * 0.54; // the camera looks down at 1 radian, from the south
+      d = Math.min(d, Math.sqrt(Math.max(0, a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - s * s)));
+    }
     return Math.max(0, Math.min(1, (r + 0.7 - d) / (r * 0.5 + 0.7)));
+  }
+  // the openings of building i where the flames come out: a few windows on the front, and the roof
+  openings(i) {
+    const all = this.spotsOf(i),
+      W = all.filter((q) => q.win),
+      T = all.filter((q) => !q.win),
+      n = Math.min(W.length, W.length > 6 ? 4 : 3),
+      s = i + (this.C.seed || 0),
+      o = [];
+    for (let k = 0; k < n; k++) o.push(W[(((s % W.length) + Math.round((k * W.length) / n)) % W.length)]);
+    o.push(T[s % T.length]);
+    // the fire starts behind one window, then breaks through the roof and more windows. at = when, in seconds of strong fire
+    o.splice(1, 0, o.pop());
+    const J = o.map((q, k) => ({ ...q, max: q.win ? (k ? [0.6, 0.8, 0.7][k % 3] : 1) : 1, f: 0, wait: 0, cover: 0, at: [0, 2.5, 6, 11, 16][k], open: false, boom: 0 }));
+    J.t = 0;
+    J.glow = W.filter((q) => !o.includes(q)); // the other windows only glow
+    return J;
+  }
+  // the biggest flames of building i that this unit can get at
+  bigJet(u, i) {
+    let b = null,
+      bs = 0;
+    for (const j of this.jets[i] || []) {
+      const s = j.f * this.suit(u, j);
+      if (j.f > 0.12 && s > bs && this.canHit(u, j)) (b = j), (bs = s);
+    }
+    return b;
   }
   spotsOf(i) {
     const b = this.L.b[i],
@@ -570,55 +615,52 @@ self.Round = class {
     const h = streamHit(this, u.x, this.E.groundAt(u.x, u.z) + (u.kind == 'truck' ? 2.9 : 1.5), u.z, s.x, s.y, s.z);
     return Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z) < 1;
   }
-  heartTick(dt) {
+  jetTick(dt, ev) {
     let into = -1,
       cover = 0;
     this.L.b.forEach((b, i) => {
-      let H = this.hearts[i];
       if (this.state[i] != 2 || this.E.houseLit(b[6]) != 2) {
-        this.hearts[i] = null;
+        this.jets[i] = null;
         return;
       }
-      const by = this.ground.find((u) => u.finger && u.landT == this.t0 && u.cover && u.cover.i == i),
+      const heat = Math.max(0, Math.min(1, this.E.dbg(6, b[6]))),
         s = this.me.shot,
-        hit = H && s && this.coverOf(H, s.x, s.y, s.z) > 0.3;
-      if (H) {
-        H.cover = by ? by.cover.c : hit ? 1 : 0;
-        if (H.cover) {
-          if (H.cover > cover) (into = i), (cover = H.cover);
-          H.p += (dt * H.cover * Math.pow(this.me.mul, 0.35)) / (hit ? 0.8 : 2.6);
-          H.miss = 0;
+        J = (this.jets[i] ??= this.openings(i));
+      J.heat = heat;
+      if (heat > 0.3 && this.lit) J.t += dt;
+      for (const j of J) {
+        const by = this.ground.find((u) => u.finger && u.landT == this.t0 && u.cover && u.cover.j == j),
+          hit = !by && s && j.f > 0.08 && this.coverOf(j, s.x, s.y, s.z) > 0.3,
+          to = j.max * (0.3 + 0.7 * heat);
+        j.cover = by ? by.cover.c : hit ? 1 : 0;
+        if (!j.open) {
+          // about to break out: smoke pushes through and the first flames lick. Water there puts it off
+          const left = j.at - J.t;
+          if (left > 0) {
+            if (j.cover) j.at += dt * 2.5 * j.cover;
+            j.f = left < 3 ? 0.09 + 0.05 * (1 - left / 3) : 0;
+            continue;
+          }
+          j.open = true;
+          j.boom = 0.9;
+          if (j.at > 0) ev.push({ k: 'burst', j });
         }
-        if (H.p >= 1) (this.popped = { x: H.x, y: H.y, z: H.z, i }), (this.burst = 0.6);
-        else if ((H.look -= dt) > 0) return;
+        j.boom = Math.max(0, j.boom - dt);
+        if (j.cover) {
+          if (j.cover > cover) (into = i), (cover = j.cover);
+          j.f -= (dt * j.cover * Math.pow(this.me.mul, 0.35)) / (hit ? 0.8 : by.kind == 'crew' ? 2.9 : 2.4);
+          if (j.f < 0.08) {
+            j.f = 0;
+            j.wait = 3 + 4 * (1 - heat);
+            this.popped = { x: j.x, y: j.y, z: j.z, i };
+            this.burst = 0.9;
+          }
+        } else if (j.wait > 0) j.wait -= dt;
+        else j.f += Math.max(-dt * 0.3, Math.min(dt * (j.boom ? 1.2 : 0.2), to - j.f));
       }
-      let u = by,
-        bd = 26;
-      if (!u)
-        for (const o of this.ground) {
-          const d = Math.hypot(o.x - b[1], o.z - b[2]);
-          if (o.flow && o.st == 'ok' && d < bd) (bd = d), (u = o);
-        }
-      if (H && H.p < 1) {
-        H.look = 0.5;
-        if (H.cover || !u || this.canHit(u, H) || ++H.miss < 3) return;
-      }
-      const all = this.spotsOf(i),
-        n = H ? H.no + 1 : i + (this.C.seed || 0),
-        same = (q) => H && Math.hypot(q.x - H.x, q.y - H.y, q.z - H.z) < 0.5;
-      let to = null;
-      for (const win of [true, false]) {
-        const c = all.filter((q) => q.win == win && !same(q) && (!u || this.canHit(u, q)));
-        if (c.length) {
-          to = c[n % c.length];
-          break;
-        }
-      }
-      if (!to && H) to = H; // nowhere else to go: the same spot flares up again
-      this.hearts[i] = { ...(to || all[0]), p: H && H.p < 1 ? H.p : 0, cover: 0, look: 0.5, miss: 0, no: n };
     });
     this.into = into;
-    // a beaten spot lets the water right in for a moment: the orange bar drops by a step the player can see
+    // flames beaten down at an opening let the water right in for a moment: the orange bar drops by a step the player can see
     const k = (this.burst = Math.max(0, this.burst - dt)) > 0 ? 9 : cover;
     if (Math.abs(k - this.boost) > 0.05 || (!k && this.boost)) {
       this.boost = k;
@@ -812,13 +854,25 @@ self.Round = class {
     for (let k = 0; k <= n + 1; k++) out.push(f[(((fwd ? s0 + k : s1 - k) % n) + n) % n]);
     return out.map((q) => this.outside([Math.max(A[0] - 1, Math.min(A[2] + 1, q[0])), Math.max(A[1] - 1, Math.min(A[3] + 1, q[1]))], 1.2));
   }
+  // roads do not burn, so nobody digs there: crews walk across, and it does not count as digging
+  onRoad(x, z) {
+    return !this.L.wild && !!this.L.rx && Math.abs(this.L.rx(z) - x) < (this.L.city ? 3.2 : 1.75);
+  }
+  // how much of the way from a to b has to be dug
+  digLen(a, b) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      n = Math.max(1, Math.ceil(l / 0.4));
+    let k = 0;
+    for (let i = 0; i < n; i++) k += !this.onRoad(a[0] + ((b[0] - a[0]) * (i + 0.5)) / n, a[1] + ((b[1] - a[1]) * (i + 0.5)) / n);
+    return (l * k) / n;
+  }
   // digging is limited: a plan can never be longer than what is left
   fit(j, u) {
     let left = (u.dig0 - u.dug) / (j.act == 'burn' ? 0.5 : 1),
       p = j.p;
     j.full = false;
     for (let i = 1; i < p.length; i++) {
-      const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      const l = this.digLen(p[i - 1], p[i]);
       if (l > left) {
         const k = left / l;
         p[i] = [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * k, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * k];
@@ -835,7 +889,7 @@ self.Round = class {
     let l = u.dig0 - u.dug;
     const j = u.jobs[0];
     if (j && j.digs)
-      for (let i = 1; i < j.p.length; i++) l -= Math.hypot(j.p[i][0] - j.p[i - 1][0], j.p[i][1] - j.p[i - 1][1]) * (j.act == 'burn' ? 0.5 : 1);
+      for (let i = 1; i < j.p.length; i++) l -= this.digLen(j.p[i - 1], j.p[i]) * (j.act == 'burn' ? 0.5 : 1);
     return Math.max(0, l);
   }
   // "look after this home": before the fire that means a ring first, then standing guard
@@ -1369,12 +1423,18 @@ self.Round = class {
       this.cooler(u, dt, go);
       return;
     }
-    let left = (j.act == 'dig' ? u.v : 5.5) * dt;
+    let left = (j.act == 'dig' && !this.onRoad(u.x, u.z) ? u.v : 5.5) * dt;
     while (j.p.length && left > 0) {
       const p = j.p[0],
         x0 = u.x,
         z0 = u.z;
       left = go(p[0], p[1], left);
+      if (j.digs && this.onRoad(u.x, u.z)) {
+        // nothing to dig on a road: walk across
+        u.dig = false;
+        if (left >= 0) j.p.shift();
+        continue;
+      }
       if (j.digs && !u.up) u.dug = Math.min(u.dig0, u.dug + Math.hypot(u.x - x0, u.z - z0) * (j.act == 'burn' ? 0.5 : 1));
       if (left >= 0) j.p.shift();
       if (j.act == 'dig') {
@@ -2259,7 +2319,7 @@ self.Round = class {
       if (q.s > q.len + 50) h.run = null;
     }
     this.blastTick(dt);
-    this.heartTick(dt);
+    this.jetTick(dt, ev);
     E.step(dt);
     L.b.forEach((b, i) => {
       const s = E.damage(b[6]) > 0.55 ? 3 : E.houseLit(b[6]);

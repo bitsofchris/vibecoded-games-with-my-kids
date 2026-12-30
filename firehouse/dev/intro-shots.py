@@ -22,35 +22,57 @@ with sync_playwright() as p:
     run = lambda s: J(f'(()=>{{for(let i=0;i<{int(s * 60)};i++)game.tick(1/60);game.draw()}})()')
     house = "(()=>{const b=game.L.b.find(b=>b.own)||game.L.b[0];return game.proj(b[1],game.E.groundAt(b[1],b[2])+1.5,b[2])})()"
 
-    def start(n):
-        J(f"game.S.aim='plain';game.S.held=9;game.S.spots=0;game.S.crews=['crew'];game.S.bays=[];game.load({n})")
+    def start(n, bays='[]'):
+        J(f"game.S.aim='plain';game.S.held=9;game.S.jets=9;game.S.crews=['crew'];game.S.bays={bays};game.load({n})")
         pg.wait_for_function("game.mode()=='ready'&&document.getElementById('boot').hidden")
         J('game.draw()')
 
-    def shot(name, at):
-        x, y = max(0, min(90, at[0] - 150)), at[1] - 73
-        im = Image.open(io.BytesIO(pg.screenshot(clip={'x': x, 'y': y, 'width': 300, 'height': 192}))).convert('RGB').resize((720, 460))
+    def shot(name, at, w=300):
+        h = w * .64
+        x, y = max(0, min(390 - w, at[0] - w / 2)), at[1] - h * .38
+        im = Image.open(io.BytesIO(pg.screenshot(clip={'x': x, 'y': y, 'width': w, 'height': h}))).convert('RGB').resize((720, 460))
         im.save(OUT / (name + '.jpg'), quality=82)
-        print(name, 'target at', round((at[0] - x) / 3), '%', round((at[1] - y) / 1.92), '%', (OUT / (name + '.jpg')).stat().st_size // 1024, 'KB')
+        print(name, 'target at', round((at[0] - x) / w * 100), '%', round((at[1] - y) / h * 100), '%', (OUT / (name + '.jpg')).stat().st_size // 1024, 'KB')
+        return x, y
 
+    # the first call: the fire coming with the wind, before there is a line; then the fire stuck at a line that was dug
+    line = "(()=>{const l=firstLine();return [l[0],l[l.length-1]].map(p=>game.proj(p[0],game.E.groundAt(...p),p[1]))})()"
     start(0)
-    h = J(house)
-    shot('tap', h)
-    touch('touchStart', *h); touch('touchEnd')
+    a, b2 = J(line)
+    h = J(house); touch('touchStart', h[0], h[1] + 90); touch('touchEnd')  # sends the crew out of the picture
+    J("game.round.u0.jobs=[];for(let i=0;i<60*60&&!game.round.lit;i++)game.tick(1/60);game.round.u0.x=44;game.round.u0.z=68")
+    run(3.5)
+    x, y = shot('dig', [195, a[1] - 38], 390)
+    print('  line: [%d, %d, %d]' % ((a[0] - x) / 3.9, (b2[0] - x) / 3.9, (a[1] - y) / 2.496))
+    start(0)
+    touch('touchStart', *a)
+    for k in range(1, 21):
+        touch('touchMove', a[0] + (b2[0] - a[0]) * k / 20, a[1] + (b2[1] - a[1]) * k / 20); run(.03)
+    touch('touchEnd')
     J("for(let i=0;i<60*60&&!game.round.lit;i++)game.tick(1/60)")
-    run(2.5)
-    f = J("(()=>{const u=game.round.crews[0],t=game.round.targets.filter(t=>t.k==1).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];return game.proj(t.x,t.y,t.z)})()")
-    touch('touchStart', *f); run(1.6); shot('spray', f); touch('touchEnd')
+    run(9)
+    f = J("(()=>{const l=firstLine(),t=game.round.targets.filter(t=>t.k==1).sort((a,b)=>b.z-a.z||a.x-b.x)[0];return game.proj(t.x,t.y,t.z)})()")
+    touch('touchStart', *f); run(1.2); shot('spray', f); touch('touchEnd')
 
     start(2)
     pg.tap('[data-t=u0]', force=True)
     J("game.round.start();game.tick(1/60)")
     bars = lambda v: J(f"document.querySelector('#folk').style.setProperty('--bars','{v}');document.querySelectorAll('.hb').forEach(e=>e.style.opacity={v})")
     bars(0); run(1.5); shot('people', J(house))
-    h = J(house); touch('touchStart', *h); touch('touchEnd'); run(9)
-    spot = 'game.round.hearts.find(h=>h)'
-    q = J(f'(()=>{{const h={spot};return game.proj(h.x,h.y,h.z)}})()')
-    touch('touchStart', *q); run(1.75); shot('glow', q); touch('touchEnd'); bars(1)
+    h = J(house); touch('touchStart', *h); touch('touchEnd'); run(11)
+    own = 'game.L.b.findIndex(b=>b.own)'
+    spot = f'game.round.bigJet(game.round.u0,{own})'
+    q = J(f'(()=>{{const h={spot};return game.proj(h.x,h.y+round.jetLen(h)*.2,h.z)}})()')
+    touch('touchStart', *q); run(.8); shot('jets', q); touch('touchEnd')
+    # a truck shooting the flames that come out of the roof
+    start(2, "[{t:'engine',l:1}]")
+    J("game.round.start();game.tick(1/60)")
+    J("document.querySelector('[data-t=u0]').click()")
+    h = J(house); touch('touchStart', *h); touch('touchEnd')
+    J("document.querySelector('[data-k=truck],[data-t^=b]')?.click()")
+    run(5)
+    q = J(f"(()=>{{const u=game.round.trucks[0],h=round.jets[{own}].find(j=>!j.win);h.f=1;game.pick&&game.pick(u.id);return game.proj(h.x,h.y+round.jetLen(h)*.25,h.z)}})()")
+    touch('touchStart', *q); run(.9); print(J("game.round.ground.filter(u=>u.finger).map(u=>u.type).join()")); shot('roof', q); touch('touchEnd'); bars(1)
     # the last picture: a stronger hose, stopped when the orange bar is half empty
     start(2)
     J("game.round.start();game.round.me.mul=3;game.tick(1/60)")

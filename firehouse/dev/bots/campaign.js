@@ -1,6 +1,8 @@
 // a whole campaign with one wallet: node campaign.js plan [replays]   (env PACE, SLOP, SEED)
 require('./player.js');
 const PLANS = {
+  hero: 'power crew blast brush wide power engine reach radio blast train power tower heli wide tender engine^ blast reach foam wide heli^ dozer train plane brush^ radio reach crew engine^ heli^ plane^ tower saw saw'.split(' '),
+  half: 'crew power brush engine blast train radio wide tower power heli engine^ reach tender foam blast crew train heli^ dozer power plane brush^ wide engine^ radio heli^ blast reach plane^ saw'.split(' '),
   mixed: [
     'crew',
     'brush',
@@ -71,7 +73,7 @@ const PLANS = {
     seed = +(process.env.SEED || 1);
   let q = seed * 977 + 3;
   const rnd = () => (q = (q * 16807 + 7) % 2147483647) / 2147483647;
-  const s = { money: 0, crews: ['crew'], train: 1, bays: [], kit: {} };
+  const s = { money: 0, crews: ['crew'], train: 1, bays: [], kit: {}, me: {} };
   let ch = 1,
     stars = 0,
     spent = 0;
@@ -83,6 +85,7 @@ const PLANS = {
     if (k == 'crew') return s.crews.length < 3 ? ROOMS[s.crews.length] : null;
     if (k == 'jump') return ch >= 4 && s.crews.includes('crew') ? UNITS.jumpers.cost[0] : ch < 4 ? undefined : null;
     if (k == 'train') return TRAIN[s.train - 1] ?? null;
+    if (HERO[k]) return HERO[k].cost[s.me[k] || 0] ?? null;
     if (GEAR[k]) return GEAR[k].open > ch ? undefined : (GEAR[k].cost[s.kit[k] || 0] ?? null);
     if (UNITS[k].open > ch) return;
     if (up) {
@@ -99,6 +102,7 @@ const PLANS = {
     if (k == 'crew') s.crews.push('crew');
     else if (k == 'jump') s.crews[s.crews.indexOf('crew')] = 'jumpers';
     else if (k == 'train') s.train++;
+    else if (HERO[k]) s.me[k] = (s.me[k] || 0) + 1;
     else if (GEAR[k]) s.kit[k] = (s.kit[k] || 0) + 1;
     else if (it.endsWith('^')) s.bays.filter((b) => b.t == k && b.l < UNITS[k].cost.length).sort((a, b) => b.l - a.l)[0].l++;
     else s.bays.push({ t: k, l: 1 });
@@ -124,7 +128,7 @@ const PLANS = {
         }
         if (!done) return;
       } else {
-        const all = ['crew', 'jump', 'train', ...GEAR_ORDER, ...UNIT_ORDER, ...UNIT_ORDER.map((u) => u + '^')].filter(
+        const all = ['crew', 'jump', 'train', ...HERO_ORDER, ...GEAR_ORDER, ...UNIT_ORDER, ...UNIT_ORDER.map((u) => u + '^')].filter(
           (i) => cost(i) <= s.money && cost(i) !== null,
         );
         if (!all.length) return;
@@ -144,6 +148,8 @@ const PLANS = {
     if (K.wind)
       (C.wind = [C.wind[0], C.wind[1], C.wind[2] * (1 + C.h * K.wind)]),
         (C.shift = (C.shift || []).map((w) => [w[0], w[1], w[2], w[3] * (1 + C.h * K.wind)]));
+    if (K.emb && C.front && C.h > 2) (C.embers = Math.round(((C.embers || 0) + 1) * K.emb)), (C.gap = (C.gap || 14) / K.emb);
+    if (K.wv && C.h > 6 && C.front) C.waves = (C.waves || 0) + K.wv;
     if (K.dry) C.dry = (C.dry || 1) * (1 + C.h * K.dry);
     if (K.prep) GEAR.tower.prep = [K.prep, K.prep + 8, K.prep + 16];
     if (K.heat && C.kind != 'wild') C.heat = K.heat + C.h;
@@ -206,5 +212,6 @@ const PLANS = {
     'bays',
     s.bays.map((b) => b.t + b.l).join(),
     JSON.stringify(s.kit),
+    JSON.stringify(s.me),
   );
 })();

@@ -1,7 +1,27 @@
 // plays the campaign calls with a given station: node player.js 0-25 style "station" [kit json]
+if (process.env.SG) global.SG_ = +process.env.SG;
 require('./load.js');
 const PACE = +process.env.PACE || 3,
-  SLOP = +process.env.SLOP || 0;
+  SLOP = +process.env.SLOP || 0,
+  // HOLD = share of the fire during which the player holds a hose by hand (0 = only gives orders), AIM = how far off they point, in metres
+  HOLD = +(process.env.HOLD ?? 0.6),
+  AIM = +process.env.AIM || 1;
+// who goes to a call: crew 1, then the units that suit it best, as many as the call allows
+self.sendOut = (C, st) => {
+  const cap = dispatchCap(C, st.kit),
+    all = [];
+  (st.crews || []).forEach((t, i) => t && i && all.push({ i, t, l: st.train || 1, crew: 1 }));
+  (st.bays || []).forEach((b, i) => b && all.push({ i, ...b }));
+  // the second of the same kind is worth a little less
+  const n = {};
+  for (const o of all) o.s = suits(C, o.t)[0] + o.l * 0.4 - (n[o.t] = (n[o.t] ?? -1) + 1) * 0.5 + (o.t == 'tender' && C.hydN !== 0 ? -1 : 0);
+  const go = all.sort((a, b) => b.s - a.s).slice(0, cap);
+  return {
+    ...st,
+    crews: st.crews.map((t, i) => (!i || go.some((g) => g.crew && g.i == i) ? t : null)),
+    bays: st.bays.map((b, i) => (go.some((g) => !g.crew && g.i == i) ? b : null)),
+  };
+};
 const B = (s) => {
   const q = s.split(' ').map((q) => {
       const [t, l, n] = q.split(':');
@@ -12,6 +32,7 @@ const B = (s) => {
 };
 // one round, one order every PACE seconds. style: none (nobody there) idle (no orders) boss (a sensible player)
 self.playRound = (E, C, st, how, seed = 1) => {
+  if (!process.env.ALL) st = sendOut(C, st);
   const r = new Round(E, { ...C, roll: (((C.seed || 1) * 13 + seed * 71) * 0.6180339) % 1 }, st),
     L = r.L;
   r.start();
@@ -19,6 +40,11 @@ self.playRound = (E, C, st, how, seed = 1) => {
   const rnd = () => (q = (q * 16807 + 7) % 2147483647) / 2147483647;
   let next = 0.8,
     orders = 0;
+  // the hand on the hose: pick a fire within reach, spray it, look again every second and a half, let go to give an order
+  let held = null,
+    aim = null,
+    look = 0,
+    rest = 0;
   const W0 = r.C.wind,
     wl = Math.hypot(W0[0], W0[1]),
     wx = W0[0] / wl,
@@ -131,11 +157,52 @@ self.playRound = (E, C, st, how, seed = 1) => {
     }
     return 0;
   };
+  const letGo = () => {
+    if (held) r.release(held);
+    held = aim = null;
+  };
+  const hand = () => {
+    if (!r.lit || !HOLD) return;
+    if (r.t < rest) return letGo();
+    if (r.t > look || !held) {
+      look = r.t + 1.5;
+      if (rnd() > HOLD) {
+        rest = r.t + 1.5;
+        return letGo();
+      }
+      const F = r.targets.filter((t) => t.k);
+      let b = null,
+        bs = 1e9;
+      for (const u of r.ground) {
+        if (!u.flow || u.st != 'ok' || u.rescue || u.filling || u.fillGo || u.dry || u.water < u.cap * 0.05) continue;
+        for (const t of F) {
+          const d = Math.hypot(t.x - u.x, t.z - u.z),
+            s = t.hd + Math.max(0, d - r.handReach(u) * 0.95) * 3 - (t.k == 2 ? (t.own ? 0 : 12) : 0) - u.flow * 0.15;
+          if (s < bs) (bs = s), (b = [u.id, t]);
+        }
+      }
+      if (!b) return letGo();
+      if (held && held != b[0]) letGo();
+      held = b[0];
+      const a = rnd() * 6.283,
+        q = AIM * Math.sqrt(rnd());
+      aim = [b[1].x + Math.cos(a) * q, b[1].y + 0.3, b[1].z + Math.sin(a) * q];
+      if (r.me.kg && !r.me.wait && rnd() < 0.6) {
+        const w = r.worst();
+        if (w) r.blast(w.x, w.y, w.z);
+      }
+    }
+    if (held && !r.hold(held, ...aim)) held = null;
+  };
   while (!r.over && r.t < 330) {
     if (how == 'boss' && r.t > next) {
       next = r.t + PACE * (0.8 + rnd() * 0.4);
-      orders += go();
+      if (go()) {
+        orders++;
+        if (HOLD) (rest = r.t + 1), letGo();
+      }
     }
+    if (how == 'boss') hand();
     r.tick(1 / 60);
   }
   r.orders = orders;

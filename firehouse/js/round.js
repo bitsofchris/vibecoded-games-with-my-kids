@@ -1,4 +1,5 @@
 let AUTO = self.AUTO_ || 0.25;
+const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
 self.Round = class {
   constructor(E, C, st) {
@@ -7,6 +8,21 @@ self.Round = class {
     const H0 = C.h || 0;
     this.E = E;
     this.kit = st.kit || {};
+    // the player's own hose: counts whenever the player sprays by hand, whichever unit holds the hose
+    {
+      const m = st.me || {},
+        l = (k) => m[k] || 0;
+      this.me = {
+        mul: HERO.power.mul[l('power')] * HERO.wide.mul[l('wide')],
+        spread: HERO.wide.spread[l('wide')],
+        reach: HERO.reach.mul[l('reach')],
+        kg: HERO.blast.kg[l('blast')],
+        size: HERO.blast.size[l('blast')],
+        cool: HERO.blast.cool[l('blast')],
+        wait: 0,
+        shot: null,
+      };
+    }
     this.C = { ...C };
     const lv = (this.lv = (k) => this.kit[k] || 0);
     {
@@ -53,7 +69,7 @@ self.Round = class {
     }
     this.todo = [...L.front];
     {
-      const G = !L.front.length ? 0 : ([0, 0, 0, 1, 1, 2, 2, 3, 3][H0 | 0] ?? Math.min(6, 3 + ((H0 - 8) >> 2))),
+      const G = !L.front.length ? 0 : ([0, 0, 0, 1, 1, 2, 2, 3, 3][H0 | 0] ?? Math.min(6, 3 + ((H0 - 8) >> 2))) + (H0 ? SURGE : 0),
         W = L.opts.length ? L.opts[L.pick].wind : this.C.wind,
         l = Math.hypot(W[0], W[1]);
       for (let g = 1; g <= G; g++)
@@ -78,6 +94,7 @@ self.Round = class {
     E.pace((C.pace || 1.6 + H0 * (self.PC_ ?? 0.1)) * (self.PF || 1));
     this.soap = lv('foam') ? 1.7 : 1;
     this.wk = 1 / (1 + H0 * (self.WK_ ?? 0.27));
+    this.hk = (self.HB_ ?? 0.85) / (1 + H0 * (self.HK_ ?? 0.9)); // the same for the player's own hose: it fades faster, and hose gear buys it back
     {
       const town = L.city || C.kind == 'house';
       E.townFire(town ? 6.2 : 12.9, town ? C.heat || 38 + H0 * (self.HT_ ?? 1.6) : C.town ? 30 : 0);
@@ -468,6 +485,67 @@ self.Round = class {
     j.at = true;
     u.finger = true;
     return true;
+  }
+  // how far this unit's hose gets when the player holds it
+  handReach(u) {
+    return u.reach * this.me.reach;
+  }
+  // water thrown by hand: more jets for stronger water, so that you can see it
+  handJet(u, y, x, h, z, dt, d) {
+    const M = this.me,
+      n = Math.min(4, Math.ceil(M.mul));
+    for (let i = 0; i < n; i++)
+      this.E.jet(
+        u.x,
+        this.E.groundAt(u.x, u.z) + y,
+        u.z,
+        x,
+        h,
+        z,
+        ((u.flow * M.mul) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
+        dt,
+        M.spread + d * 0.03,
+      );
+  }
+  // the water blast: half a second of everything at one spot, thrown from the nearest hose
+  blast(x, y, z) {
+    const M = this.me;
+    if (!M.kg || M.wait > 0 || !this.lit || this.over) return null;
+    let u = null,
+      bs = 1e9;
+    for (const o of this.ground) {
+      if (!o.flow || (o.st != 'ok' && o.st != 'shelter')) continue;
+      const d = Math.hypot(o.x - x, o.z - z) - (o.finger ? 99 : 0);
+      if (d < bs) (bs = d), (u = o);
+    }
+    if (!u) return null;
+    M.wait = M.cool;
+    M.shot = { x, y, z, t: 0, x0: u.x, z0: u.z, y0: u.kind == 'truck' ? 2.9 : 1.5 };
+    return u;
+  }
+  // where a blast does the most good: the thickest fire, homes first
+  worst() {
+    let b = null,
+      bs = -1;
+    for (const t of this.targets) {
+      if (!t.k) continue;
+      let c = t.k == 2 ? (t.own ? 5 : 14) : t.k == 3 ? 6 : 0;
+      for (const o of this.targets) if (o.k == 1 && Math.hypot(o.x - t.x, o.z - t.z) < this.me.size) c += 1 + Math.min(1, o.h * 0.2);
+      c -= t.hd * 0.15;
+      if (c > bs) (bs = c), (b = t);
+    }
+    return b;
+  }
+  blastTick(dt) {
+    const M = this.me,
+      s = M.shot;
+    M.wait = Math.max(0, M.wait - dt);
+    if (!s) return;
+    const D = 0.5,
+      y0 = this.E.groundAt(s.x0, s.z0) + s.y0,
+      n = 9;
+    for (let i = 0; i < n; i++) this.E.jet(s.x0, y0, s.z0, s.x, s.y, s.z, ((M.kg / D) * this.hk) / n, dt, M.size);
+    if ((s.t += dt) >= D) M.shot = null;
   }
   release(id) {
     const u = this[id];
@@ -1373,7 +1451,8 @@ self.Round = class {
     }
     const a = j.aim,
       d = Math.hypot(a[0] - u.x, a[2] - u.z),
-      want = u.reach * 0.72;
+      far = j.finger ? this.handReach(u) : u.reach,
+      want = far * (j.finger ? 0.9 : 0.72);
     if (u.heat > (C ? 0.8 : 0.55) && !j.finger) {
       u.jobs = [];
       u.at = false;
@@ -1398,7 +1477,22 @@ self.Round = class {
     u.x = Math.max(this.A[0], Math.min(this.A[2], q[0]));
     u.z = Math.max(this.A[1], Math.min(this.A[3], q[1]));
     u.yaw = Math.atan2(-(a[0] - u.x), -(a[2] - u.z));
-    if (d <= u.reach) {
+    if (j.finger) {
+      u.far = d > far;
+      if (u.water > 0) {
+        const k = Math.min(1, far / Math.max(0.1, d)),
+          x = u.x + (a[0] - u.x) * k,
+          z = u.z + (a[2] - u.z) * k;
+        this.handJet(u, 1.5, x, k < 1 ? E.groundAt(x, z) : a[1], z, dt, Math.min(d, far));
+        u.water -= u.flow * HAND * dt;
+        u.spray = true;
+        if (u.water <= 0) {
+          u.water = 0;
+          u.filling = true;
+          ev.push({ k: 'crewdry', u });
+        }
+      }
+    } else if (d <= u.reach) {
       if (u.water > 0) {
         E.jet(
           u.x,
@@ -1407,11 +1501,11 @@ self.Round = class {
           a[0],
           a[1],
           a[2],
-          u.flow * (j.finger ? 1 : C ? HIT : AUTO) * this.wk * (a[1] - E.groundAt(a[0], a[2]) > 0.8 ? this.soap : 1),
+          u.flow * (C ? HIT : AUTO) * this.wk * (a[1] - E.groundAt(a[0], a[2]) > 0.8 ? this.soap : 1),
           dt,
           1.6 + d * 0.05,
         );
-        u.water -= u.flow * (j.finger ? 1 : C ? HIT : AUTO) * dt;
+        u.water -= u.flow * (C ? HIT : AUTO) * dt;
         u.spray = true;
         if (u.water <= 0) {
           u.water = 0;
@@ -1476,23 +1570,26 @@ self.Round = class {
     T.far = false;
     if (a && T.flow) {
       const d = Math.hypot(a[0] - T.x, a[2] - T.z);
-      T.far = d > T.reach;
+      const far = T.finger ? this.handReach(T) : T.reach;
+      T.far = d > far;
       if (T.water > 0 && !T.dry && !T.fillGo && (T.finger || !T.far)) {
-        const k = Math.min(1, T.reach / Math.max(0.1, d)),
+        const k = Math.min(1, far / Math.max(0.1, d)),
           x = T.x + (a[0] - T.x) * k,
           z = T.z + (a[2] - T.z) * k;
-        E.jet(
+        if (T.finger) this.handJet(T, 2.9, x, k < 1 ? E.groundAt(x, z) : a[1], z, dt, Math.min(d, far));
+        else
+          E.jet(
           T.x,
           E.groundAt(T.x, T.z) + 2.9,
           T.z,
           x,
           k < 1 ? E.groundAt(x, z) : a[1],
           z,
-          T.flow * (T.finger ? 1 : C && T.cmd ? HIT : AUTO) * this.wk * (a[1] - E.groundAt(a[0], a[2]) > 0.8 ? this.soap : 1),
+          T.flow * (C && T.cmd ? HIT : AUTO) * this.wk * (a[1] - E.groundAt(a[0], a[2]) > 0.8 ? this.soap : 1),
           dt,
           1.5 + d * 0.02,
         );
-        T.water -= T.flow * (T.finger ? 1 : C && T.cmd ? HIT : AUTO) * dt;
+        T.water -= T.flow * (T.finger ? HAND : C && T.cmd ? HIT : AUTO) * dt;
         T.wet = true;
         if (T.water <= 0) {
           T.water = 0;
@@ -2014,6 +2111,7 @@ self.Round = class {
       }
       if (q.s > q.len + 50) h.run = null;
     }
+    this.blastTick(dt);
     E.step(dt);
     L.b.forEach((b, i) => {
       const s = E.damage(b[6]) > 0.55 ? 3 : E.houseLit(b[6]);

@@ -67,7 +67,7 @@ self.UNITS = {
     short: 'Engine',
     kind: 'truck',
     open: 1,
-    cost: [260, 340, 700],
+    cost: [260, 320, 560],
     say: 'The strongest hose, and it reaches tall buildings. Roads only',
     flow: [25, 40, 60],
     cap: [650, 950, 1400],
@@ -124,9 +124,9 @@ self.UNITS = {
 };
 self.UNIT_ORDER = ['brush', 'engine', 'tender', 'dozer', 'heli', 'plane'];
 self.CREW_ORDER = ['crew', 'jumpers'];
-self.BAYS = [0, 140, 360, 700, 1200, 1800]; // what each bay costs to build
+self.BAYS = [0, 90, 180, 320, 500, 750]; // what each bay costs to build. Cheap, because only a few units can go to each call
 self.ROOMS = [0, 150, 450]; // three crews of three; the price of each new crew
-self.TRAIN = [320, 850]; // training makes every crew better at once
+self.TRAIN = [240, 650]; // training makes every crew better at once
 // things the whole station shares
 self.GEAR = {
   saw: {
@@ -150,7 +150,64 @@ self.GEAR = {
   },
   foam: { name: 'Foam', open: 3, cost: [450], say: ['Water puts out burning buildings and cools tanks twice as well'] },
 };
-self.GEAR_ORDER = ['saw', 'tower', 'foam'];
+self.GEAR.radio = {
+  name: 'Dispatch radio',
+  open: 2,
+  cost: [280, 750],
+  say: ['Bring one more unit to every call', 'Bring two more units to every call'],
+};
+self.GEAR_ORDER = ['radio', 'saw', 'tower', 'foam'];
+// ---------- the player's own hose: works with any hose the player takes over by holding a finger on the screen ----------
+// each list starts with level 0. `mul` = how much stronger the water is
+self.HERO = {
+  power: {
+    name: 'Power nozzle',
+    cost: [90, 280, 650],
+    mul: [1, 1.6, 2.4, 3.6],
+    say: ['60% stronger water when you spray', 'More than twice the water', 'Over three times the water'],
+  },
+  wide: {
+    name: 'Wide spray',
+    cost: [110, 260, 560],
+    spread: [1.6, 2.2, 2.9, 3.7],
+    mul: [1, 1.5, 2.1, 2.9],
+    say: ['Soak a bigger patch at once', 'Nearly twice as wide', 'A wall of water'],
+  },
+  reach: {
+    name: 'Long throw',
+    cost: [80, 200, 420],
+    mul: [1, 1.5, 2, 2.8],
+    say: ['Spray from half as far again', 'Spray from twice as far', 'Hit almost anything you can see'],
+  },
+  blast: {
+    name: 'Water blast',
+    cost: [150, 340, 700],
+    kg: [0, 1500, 2700, 4600],
+    size: [0, 3, 3.8, 4.8],
+    cool: [0, 24, 18, 12],
+    say: ['A new button: one giant splash where you aim', 'Bigger, and ready again sooner', 'The biggest splash in town'],
+  },
+};
+self.HERO_ORDER = ['power', 'blast', 'wide', 'reach'];
+// ---------- dispatch: crew 1 always goes, and the size of the fire says how many more may come ----------
+self.alarms = (C) => Math.min(6, 1 + (((C.h || 0) / 4) | 0));
+self.dispatchCap = (C, kit) => alarms(C) + ((kit && kit.radio) || 0);
+// how well a unit suits a call: 0 = no use there, 1 = meh, 2 = fine, 3 = just right, and a few words why
+self.suits = (C, t) => {
+  const town = C.kind == 'city' || C.kind == 'depot',
+    digs = !town && !!C.front && C.kind != 'house',
+    folk = C.folk ? (C.folk.own || 0) + (C.folk.near || 0) + (C.folk.lost || 0) : 0,
+    tall = C.homes.includes(3);
+  if (t == 'crew') return folk > 1 ? [3, 'Carries people out'] : digs ? [2, 'Digs and sprays'] : [2, 'One more hose'];
+  if (t == 'jumpers') return C.wild ? [3, 'Lands anywhere'] : folk > 1 ? [3, 'Carries people out'] : [2, 'Digs and sprays'];
+  if (t == 'brush') return C.folk && C.folk.lost ? [3, 'Finds lost people fast'] : C.wild ? [3, 'Needs no road'] : town ? [1, 'Small hose for a town'] : [2, 'Quick, goes anywhere'];
+  if (t == 'engine') return C.wild ? [0, 'No road: too slow'] : tall ? [3, 'Reaches tall buildings'] : town || C.kind == 'house' ? [3, 'Strongest hose'] : [2, 'Strong, stays on the road'];
+  if (t == 'tender') return C.hydN === 0 ? [3, 'No hydrants there!'] : C.wild ? [2, 'Water is far away'] : [1, 'Hydrants are close'];
+  if (t == 'dozer') return !digs ? [0, 'Nothing to dig there'] : C.front >= 20 ? [3, 'Wide fire: long lines'] : [2, 'Digs long lines'];
+  if (t == 'heli') return C.wild || C.steep || tall ? [3, 'Gets there from above'] : [2, 'Drops water anywhere'];
+  if (t == 'plane') return !C.front || C.kind == 'house' || town ? [0, 'No grass to paint'] : C.front >= 24 ? [3, 'Stops a wide fire'] : [2, 'Paints a red line'];
+  return [1, ''];
+};
 // ---------- the campaign ----------
 // kind: wild (a grass fire is coming), house (a building is already burning), city (streets, no digging), depot (tanks), camp (people lost outdoors)
 // h = how hard; goals: the first one clears the call, the other two are extra stars
@@ -197,7 +254,7 @@ const LEVELS = [
     seed: 31,
     goals: [['one'], ['time', 60], ['trees', 5]],
     tip: 'crew',
-    say: 'Tap the home. The crew digs a ring that fire cannot cross.',
+    say: 'Tap the home so the crew digs a ring. When the fire comes, hold your finger on it to spray!',
   },
   {
     name: 'Back fence',
@@ -644,7 +701,15 @@ const LEVELS = [
     say: 'The big one. Everything you have.',
   },
 ];
+// extra rounds of fire coming over the edge, 9 seconds apart, on every grass fire but the first; the time goals make room for them
+self.SURGE = self.SG_ ?? 1;
 LEVELS.forEach((l, i) => {
+  // plenty of embers to chase with the hose
+  if (l.front && l.h > 2) {
+    l.embers = Math.round(((l.embers || 0) + 1) * 1.5);
+    l.gap = (l.gap || 14) / 1.5;
+  }
+  if (l.front && l.h) l.goals = l.goals.map((g) => (g[0] == 'time' ? [g[0], g[1] + SURGE * 9] : g));
   l.n = i;
   l.ch = ((i / 5) | 0) + 1;
   l.id = i;

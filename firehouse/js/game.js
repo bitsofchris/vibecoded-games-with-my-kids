@@ -26,6 +26,11 @@ const ICON = {
   tender: I(
     '<path d="M2 10c0-6 25-6 25 0v12c0 5-25 5-25 0zM29 13h7l6 8v7H29z"/><circle cx="10" cy="32" r="5"/><circle cx="20" cy="32" r="5"/><circle cx="35" cy="32" r="5"/>',
   ),
+  power: I('<path d="M2 24l15-9 6 10-15 9z"/><path d="M19 12l6-4 7 12-6 4z"/><path d="M31 5l11-4-7 8zM34 13l9-1-8 5zM35 21l8 4-9 0z"/>'),
+  wide: I('<path d="M1 16h10v9H1z"/><path d="M13 14L41 1c3 12 3 26 0 38L13 27z"/>'),
+  reach: I('<path d="M2 34C8 10 26 4 37 15l4-4 1 16-15-2 5-5C24 13 13 17 8 36z"/>'),
+  blast: I('<path d="M22 1l4 9 9-5-3 10 11 1-9 7 7 8-11-1 1 9-9-6-8 6 0-10-11 2 7-9-9-6 11-2-4-9 10 5z"/>'),
+  radio: I('<path d="M12 13h20v25H12zM27 1h4v13h-4z"/><path d="M15 17h14v7H15zM16 28h4v3h-4zm8 0h4v3h-4zm-8 5h4v2h-4zm8 0h4v2h-4z" fill="#2b1b2c"/>'),
   foam: I('<circle cx="14" cy="24" r="10"/><circle cx="29" cy="27" r="9"/><circle cx="24" cy="11" r="8"/><circle cx="37" cy="15" r="5"/>'),
   hose: I('<path d="M3 27h13v9H3zM16 25l9-6 5 7-9 6z"/><path d="M33 3c5 7 7 10 7 13a7 7 0 0 1-14 0c0-3 2-6 7-13z"/>'),
   crew: I('<path d="M27 3l13 13-5 5-4-4-12 12 1 6-9 4-7-7 4-9 6 1L26 12l-4-4z"/>'),
@@ -63,8 +68,8 @@ const UC = ['#ff8a3c', '#3fb7ff', '#ffd23a', '#c98bff', '#5fe08a', '#ff7eb0', '#
   rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join();
 const TELL = {
   dig: 'Tap a home to protect it, or draw a line to dig',
-  hose: 'Tap a fire to spray it, or a place to go there',
-  truck: 'Tap a fire to spray it, or a place to go there',
+  hose: 'HOLD on a fire to spray it yourself!',
+  truck: 'HOLD on a fire to spray it yourself!',
   tender: 'Tap where the others should fill up',
   heli: 'Tap where the drops should go',
   plane: 'Swipe to paint a red line',
@@ -114,7 +119,7 @@ const status = (u) => {
   if (u.st == 'down') return 'Broken';
   const j = u.jobs && u.jobs[0];
   if (j && j.digs) return `Dig ${Math.round(u.dig0 - u.dug)} m`;
-  if (u.finger) return 'Your aim';
+  if (u.finger) return 'YOU!';
   if (u.filling || u.fillGo) return 'Filling';
   if (!round.lit && u.dig0 && !u.post) return `Dig ${Math.round(round.digLeft(u.id))} m`;
   if (u.cmd) return u.cmd.k == 'go' ? 'On the way' : u.spray || u.wet ? 'On target' : 'Going in';
@@ -178,7 +183,8 @@ function chips(force) {
           ? `<button class="x" data-x="free">${u.cool ? 'Stop drops' : 'Clear'}</button>`
           : '');
 }
-function load(n) {
+// go = who was chosen on the dispatch page: { crews: [1], bays: [0, 2] }. Without it everybody goes
+function load(n, go) {
   const C = typeof n == 'number' ? LEVELS[n] : n;
   $('arcade').hidden = $('station').hidden = $('sheet').hidden = $('map').hidden = true;
   $('card').hidden = true;
@@ -186,7 +192,13 @@ function load(n) {
   $('boot').textContent = C.name;
   requestAnimationFrame(() =>
     setTimeout(() => {
-      round = new Round(E, C, { crews: S.crews, train: S.train, bays: S.bays, kit: S.kit });
+      round = new Round(E, C, {
+        crews: S.crews.map((t, i) => (!go || !i || go.crews.includes(i) ? t : null)),
+        train: S.train,
+        bays: S.bays.map((b, i) => (!go || go.bays.includes(i) ? b : null)),
+        kit: S.kit,
+        me: S.me,
+      });
       L = round.L;
       mats.landMap.value?.dispose?.();
       mats.landMap.value = paint(L);
@@ -216,6 +228,8 @@ function load(n) {
       $('hud').hidden = $('bar').hidden = $('phase').hidden = false;
       $('boot').hidden = true;
       $('acts').innerHTML = '';
+      $('blast').hidden = !round.me.kg;
+      heldT = hose.told = 0;
       fireNow = firePeak = 0;
       cam.clearViewOffset();
       group = false;
@@ -1028,8 +1042,8 @@ function drawPlans() {
       if (u.finger && (u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim))) {
         const A = u.aim || u.jobs[0].aim,
           d = Math.hypot(A[0] - u.x, A[2] - u.z),
-          k = Math.min(1, u.reach / Math.max(0.1, d));
-        add(PC.spray, [[u.x + (A[0] - u.x) * k, u.z + (A[2] - u.z) * k]], 2 + Math.min(d, u.reach) * 0.02, { hot: 1 });
+          k = Math.min(1, round.handReach(u) / Math.max(0.1, d));
+        add(PC.spray, [[u.x + (A[0] - u.x) * k, u.z + (A[2] - u.z) * k]], round.me.spread + 0.6 + Math.min(d, round.handReach(u)) * 0.02, { hot: 1 });
       }
       // whose job is what: an outline in the unit's own colour round the home or the spot it was given
       if (u.post) {
@@ -1247,13 +1261,92 @@ const SPRAY = () => {
   const u = U();
   return !!u && !u.cool && u.flow > 0 && !DRAW();
 };
+const HOLD_T = 0.24;
+function bestHose(x, z) {
+  const r = round,
+    can = (o) => o.flow && o.st == 'ok' && !o.rescue && !o.filling && !o.fillGo && !o.dry && o.water > o.cap * 0.04,
+    far = (o) => Math.hypot(o.x - x, o.z - z) - r.handReach(o),
+    u = U();
+  if (u && !u.cool && can(u) && far(u) < 2) return u;
+  let b = null,
+    bs = 1e9;
+  for (const o of r.ground) {
+    if (!can(o)) continue;
+    const s = Math.max(0, far(o)) * 3 - o.flow * 0.2 + (o == u ? -4 : 0);
+    if (s < bs) (bs = s), (b = o);
+  }
+  return b;
+}
+// what holding the hose feels like: steam and a rising hiss while the fire under the finger goes down
+let heldT = 0,
+  puffT = 0,
+  nearN = 0;
+function hose(dt) {
+  const u = round.ground.find((o) => o.finger && (o.wet || o.spray));
+  if (!u || !round.lit) {
+    nearN = 0;
+    return false;
+  }
+  const a = u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim);
+  if (!a) return false;
+  heldT += dt;
+  if (heldT > 1.5 && !(S.held > 2) && !hose.told) {
+    hose.told = 1;
+    S.held = (S.held || 0) + 1;
+    tell('That is it! You hit much harder than they do alone', 4);
+  }
+  if ((puffT -= dt) < 0) {
+    puffT = 0.16;
+    const R = round.me.spread + 1.4;
+    let n = 0;
+    for (const t of round.targets) if (t.k == 1 && Math.hypot(t.x - a[0], t.z - a[2]) < R) n++;
+    if (n) puff(a[0] + (Math.random() - 0.5) * R, a[1] + 0.6, a[2] + (Math.random() - 0.5) * R, 1.1, 2.6, 1.3, 0.5, [0.86, 0.89, 0.92], 0.4, 5);
+    // the patch went out: say so
+    if (nearN > 2 && n == 0) {
+      for (let i = 0; i < 7; i++)
+        puff(a[0] + (Math.random() - 0.5) * R * 2, a[1] + 0.5, a[2] + (Math.random() - 0.5) * R * 2, 1.4, 3, 1.8, 0.55, [0.92, 0.94, 0.96], 0.6, 5);
+      pop(['Got it!', 'Splash!', 'Fire down!', 'Nice!'][(Math.random() * 4) | 0], a[0], a[1] + 4, a[2], 1);
+      Snd.hiss();
+      Snd.tone(587);
+      Snd.tone(880, 0.08);
+      nearN = 0;
+    }
+    nearN = Math.max(n, nearN * 0.97);
+  }
+  return true;
+}
+function doBlast() {
+  if (!round || mode != 'play' || !round.lit) return;
+  const M = round.me;
+  if (!M.kg || M.wait > 0) return Snd.tone(180);
+  const h = round.ground.find((o) => o.finger),
+    a = h && (h.aim || (h.jobs && h.jobs[0] && h.jobs[0].aim)),
+    w = a ? { x: a[0], y: a[1], z: a[2] } : round.worst();
+  if (!w || !round.blast(w.x, w.y, w.z)) return Snd.tone(180);
+  pop('SPLASH!', w.x, (w.y || 0) + 5, w.z, 1);
+  shake = calm ? 0 : 0.3;
+  Snd.hiss();
+  Snd.play('t', 0.6, 0.9);
+  for (let i = 0; i < 16; i++)
+    puff(w.x + (Math.random() - 0.5) * M.size * 2, w.y + 0.5, w.z + (Math.random() - 0.5) * M.size * 2, 2, 4, 2, 0.5, [0.9, 0.94, 0.98], 0.8, 5);
+}
 function use(dt) {
   const r = round;
   if (!finger) return;
-  const v = verb(),
+  let v = verb(),
     u = U();
   finger.t = (finger.t || 0) + dt;
-  if (!adj && !DRAW() && !u.cool && !finger.moved && finger.t < 0.32) return; // a short tap gives an assignment; only holding or dragging takes over the hose
+  // the first moment of a hold: if the chosen unit cannot help there (a helicopter, an empty tank, too far), the best hose takes over
+  if (r.lit && !finger.spray && !finger.moved && !adj && !group && finger.t >= HOLD_T) {
+    const g = aimAt(finger),
+      h = g && bestHose(g[0], g[2]);
+    if (h && h != u) {
+      pick(h.id);
+      v = verb();
+      u = h;
+    }
+  }
+  if (!adj && !DRAW() && !u.cool && !finger.moved && finger.t < HOLD_T) return; // a short tap gives an assignment; only holding or dragging takes over the hose
   const g = aimAt(finger, DRAW() || !!adj);
   if (!g) return;
   let q = clampQ(g);
@@ -1408,7 +1501,7 @@ function react(ev) {
       chipKey = '';
       const keep = toolList().includes(unit) ? unit : (round.ground.find((u) => u.flow) || round.units[0]).id;
       pick(keep);
-      tell((round.readyN ? `Ready in time! +$${round.ready}. ` : 'Here it comes! ') + 'Tap a fire to spray it', 5);
+      tell((round.readyN ? `Ready! +$${round.ready}. ` : 'Here it comes! ') + 'HOLD on the fire!', S.held > 2 ? 5 : 9);
     } else if (e.k == 'spot') {
       pop('Ember!', e.x, 4, e.z);
       Snd.tone(494);
@@ -1696,6 +1789,15 @@ function hud() {
       if (b.lastChild.textContent != t) b.lastChild.textContent = t;
     }
   }
+  const B = $('blast');
+  if (!B.hidden) {
+    const M = round.me,
+      w = !round.lit || M.wait > 0,
+      t = M.wait > 0 ? Math.ceil(M.wait) + '' : 'Blast!';
+    B.classList.toggle('wait', w);
+    B.firstChild.style.transform = `scaleY(${1 - M.wait / M.cool})`;
+    if (B.lastChild.textContent != t) B.lastChild.textContent = t;
+  }
   chips();
 }
 // ---------- progress: stars open chapters, chapters open units ----------
@@ -1819,7 +1921,15 @@ function station() {
     tc = TRAIN[S.train - 1],
     ch = chNow();
   $('gear').innerHTML =
-    '<h2>Crews of three</h2><div class="rooms">' +
+    '<h2>Your hose<small>For when you hold the fire</small></h2><div class="hero">' +
+    HERO_ORDER.map((k) => {
+      const g = HERO[k],
+        lv = S.me[k] || 0,
+        cost = g.cost[lv],
+        can = cost !== undefined && S.money >= cost;
+      return `<button data-me="${k}" class="${cost === undefined ? 'max' : can ? 'can' : ''}" ${can ? '' : 'aria-disabled="true"'}>${ICON[k]}<span><b>${g.name}</b><em>${cost === undefined ? 'Best there is' : $$(cost)}</em></span><p>${g.say[Math.min(lv, 2)]} ${dots(lv, 3)}</p></button>`;
+    }).join('') +
+    '</div><h2>Crews of three</h2><div class="rooms">' +
     [0, 1, 2]
       .map((i) =>
         i < nr
@@ -1829,7 +1939,7 @@ function station() {
             : '<span class="lock"></span>',
       )
       .join('') +
-    `</div><button data-tr="1" class="wide ${tc === undefined ? 'max' : S.money >= tc ? 'can' : ''}" ${tc !== undefined && S.money >= tc ? '' : 'aria-disabled="true"'}><span><b>Train every crew</b><em>${tc === undefined ? 'Best there is' : $$(tc)}</em></span>${dots(S.train, 3)}<p>Stronger hoses, faster legs and more digging, for all of them at once</p></button>` +
+    `</div><button data-tr="1" class="wide ${tc === undefined ? 'max' : S.money >= tc ? 'can' : ''}" ${tc !== undefined && S.money >= tc ? '' : 'aria-disabled="true"'}><span><b>Train every crew</b><em>${tc === undefined ? 'Best there is' : $$(tc)}</em></span>${dots(S.train, 3)}<p>Stronger hoses, faster legs and more digging, for every crew</p></button>` +
     '<h2>Trucks and aircraft</h2>' +
     S.bays
       .map((b, i) => {
@@ -1843,7 +1953,7 @@ function station() {
     (nb < BAYS.length
       ? `<button data-n="1" class="empty ${S.money >= BAYS[nb] ? 'can' : ''}"><span><b>Build a bay</b><em>${$$(BAYS[nb])}</em></span></button>`
       : '') +
-    '<h2>For the whole station</h2>' +
+    '<h2>Station gear</h2>' +
     GEAR_ORDER.map((k) => {
       const g = GEAR[k],
         lv = S.kit[k] || 0,
@@ -1903,15 +2013,64 @@ function brief(C) {
       C.tanks ? C.tanks + ' tanks' : '',
       C.kind == 'city' || C.kind == 'depot' || C.kind == 'house' ? 'no digging' : C.wild ? 'no road' : '',
       C.hydN === 0 ? 'no hydrants' : '',
+      (C.fires || 0) > 1 ? C.fires + ' fires at once' : C.front >= 24 ? 'very wide fire' : '',
+      C.wind[2] >= 6 ? 'fierce wind' : C.wind[2] >= 4.5 ? 'strong wind' : '',
+      C.homes.includes(3) ? 'tall building' : '',
+      (C.woods || 0) > 3 ? 'pine woods' : '',
+      C.steep > 1.4 ? 'steep hills' : '',
+      C.hay ? 'hay bales' : '',
+      C.embers > 3 ? 'lots of embers' : '',
+      C.night ? 'at night' : '',
       (C.shift || []).length ? 'wind turns' : '',
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p><p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul><p class="tip">${ICON[C.tip]}<span>Good here: <b>${D.name}</b>${own(C.tip) ? '' : D.open > chNow() ? ` (opens in chapter ${D.open})` : ' (you have none yet)'}</span></p><button class="go" data-go="1">Go!</button><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p><p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
   $('sheet').dataset.i = '';
   $('sheet').dataset.room = '';
+  // the same call again: the same units. Otherwise choose anew, unless everybody fits anyway
+  const all = ready_(C),
+    cap = dispatchCap(C, S.kit),
+    last = S.sent && S.sent.id === (nt ? 'n' + C.shiftNo : C.id) ? S.sent.who.filter((k) => all.some((o) => o.key == k)) : [];
+  send = all.length <= cap ? all.map((o) => o.key) : last.slice(0, cap);
+  dispatch(C);
+}
+// ---------- dispatch: who comes along? ----------
+let send = [];
+// everybody at the station but crew 1, best for this call first
+const ready_ = (C) =>
+    [
+      ...S.crews.map((t, i) => i && { key: 'c' + i, t, l: S.train, n: 3, c: UC[i], name: (t == 'crew' ? 'Crew ' : 'Jumpers ') + (i + 1) }),
+      ...S.bays.map(
+        (b, i) =>
+          b && { key: 'b' + i, t: b.t, l: b.l, n: UNITS[b.t].cost.length, c: VC[S.bays.slice(0, i).filter(Boolean).length % 6], name: UNITS[b.t].name },
+      ),
+    ]
+      .filter(Boolean)
+      .map((o) => ({ ...o, fit: suits(C, o.t) }))
+      .sort((a, b) => b.fit[0] - a.fit[0] || b.l - a.l),
+  spare = () => {
+    const C = $('sheet').call;
+    return Math.min(dispatchCap(C, S.kit), ready_(C).length) - send.length;
+  };
+function dispatch(C) {
+  const all = ready_(C),
+    cap = dispatchCap(C, S.kit),
+    left = spare(),
+    one = S.crews[0];
+  $('send').innerHTML =
+    `<h3>Who do you send?<span class="slots" aria-label="${send.length} of ${cap} chosen">${Array.from({ length: cap }, (_, i) => `<i class="${i < send.length ? 'on' : ''}"></i>`).join('')}</span></h3>` +
+    `<div class="who"><button class="on fixed" disabled style="--c:${UC[0]}">${ICON[one]}<b>${one == 'crew' ? 'Crew 1' : 'Jumpers 1'}</b><em>Always goes</em></button>` +
+    all
+      .map(
+        (o) =>
+          `<button data-send="${o.key}" aria-pressed="${send.includes(o.key)}" class="${send.includes(o.key) ? 'on' : ''} f${o.fit[0]}" style="--c:${o.c}">${ICON[o.t]}<b>${o.name}</b>${dots(o.l, o.n)}<em>${o.fit[1]}</em></button>`,
+      )
+      .join('') +
+    `</div>${all.length ? (all.length <= cap ? '<p>There is room for everybody.</p>' : `<p>This fire is big enough for ${cap === 1 ? 'one more unit' : cap + ' more units'}.</p>`) : '<p>Only crew 1 works here so far. Buy more units at the station.</p>'}` +
+    `<button class="go${left ? ' pick' : ''}" data-go="1">${left ? `Pick ${left} more<small>or tap here and we choose</small>` : 'Go!'}</button>`;
 }
 // one bay up close: choose what goes in, make it better, or trade it back for all of its money
 function sheet(i, room) {
@@ -1978,7 +2137,30 @@ $('sheet').onclick = (e) => {
     return;
   }
   if (D.go) {
-    load($('sheet').call);
+    const C = $('sheet').call,
+      left = spare();
+    // not everybody chosen yet: fill the free places with the best of the rest, and let the player look before going
+    if (left) {
+      for (let k = 0; k < left; k++) send.push(ready_(C).filter((o) => !send.includes(o.key))[0].key);
+      Snd.tone(560);
+      dispatch(C);
+      return;
+    }
+    S.sent = { id: C.shiftNo ? 'n' + C.shiftNo : C.id, who: send };
+    const at = (c) => send.filter((k) => k[0] == c).map((k) => +k.slice(1));
+    load(C, { crews: at('c'), bays: at('b') });
+    return;
+  }
+  if (D.send) {
+    const k = D.send,
+      cap = dispatchCap($('sheet').call, S.kit);
+    if (send.includes(k)) send = send.filter((q) => q != k);
+    else {
+      if (send.length >= cap) send.shift(); // full: the one chosen first stays home
+      send.push(k);
+    }
+    Snd.tone(send.includes(k) ? 520 : 330);
+    dispatch($('sheet').call);
     return;
   }
   if (D.buy) {
@@ -2017,7 +2199,10 @@ $('gear').onclick = (e) => {
     sheet(+D.r, true);
     return;
   }
-  if (D.w) {
+  if (D.me) {
+    if (!pay(HERO[D.me].cost[S.me[D.me] || 0])) return;
+    S.me[D.me] = (S.me[D.me] || 0) + 1;
+  } else if (D.w) {
     if (!pay(ROOMS[S.crews.length])) return;
     S.crews.push('crew');
   } else if (D.tr) {
@@ -2083,6 +2268,11 @@ $('tools').onclick = (e) => {
   if (!b) return;
   pick(b.dataset.t);
 };
+$('blast').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  doBlast();
+});
+$('blast').onclick = (e) => e.detail == 0 && doBlast(); // from the keyboard
 $('early').onclick = () => {
   if (round && mode == 'play' && round.goEarly()) Snd.tone(600);
 };
@@ -2318,6 +2508,7 @@ cv.addEventListener('keydown', (e) => {
     pick(ks[+e.key - 1]);
     return;
   }
+  if (e.key == 'b') return doBlast();
   if (e.key == 'a') {
     group = !group;
     press();
@@ -2401,6 +2592,7 @@ function tick(dt) {
   }
   effects(dt);
   vehicles(dt);
+  const mine = hose(dt);
   shake = Math.max(0, shake - dt);
   sync(false);
   hud();
@@ -2408,7 +2600,7 @@ function tick(dt) {
   drawPlans();
   {
     const u = U();
-    if (u && u.finger && u.far && (farT += dt) > 0.5) {
+    if (u && u.finger && u.far && u.kind == 'truck' && (farT += dt) > 0.5) {
       farT = -3;
       pop('Too far', u.aim[0], 4, u.aim[2]);
     }
@@ -2416,7 +2608,7 @@ function tick(dt) {
   const q = E.fireInfo(3);
   Snd.fire(
     mode == 'play' || mode == 'done' || mode == 'ready' ? Math.min(1, Math.sqrt(q / 160000)) : 0,
-    Math.max(round.ground.some((u) => u.wet || u.spray) ? 1 : 0, Math.max(0, Math.min(0.4, (G_.value.x - 0.7) * 0.45))),
+    Math.max(mine ? 1.3 : round.ground.some((u) => u.wet || u.spray) ? 0.5 : 0, Math.max(0, Math.min(0.4, (G_.value.x - 0.7) * 0.45))),
     round.air.some((u) => u.kind == 'heli' && u.run) ? 1 : 0,
     round.air.some((u) => u.kind == 'plane' && u.run) ? 1 : 0,
   );
@@ -2439,14 +2631,17 @@ function draw() {
   flames.material.uniforms.uCam.value.copy(cam.position);
   mats.water.uniforms.uCam.value.copy(cam.position);
   const hd = $('hand'),
-    hs = mode == 'ready' && !finger && demoP.length;
+    // until the player has got the hang of it, the hand also shows where to hold during the fire
+    hf = mode == 'play' && round.lit && !finger && !(S.held > 1) && heldT < 1.5 && round.targets.filter((t) => t.k == 1).sort((a, b) => a.hd - b.hd)[0],
+    hs = (mode == 'ready' && !finger && demoP.length) || hf;
   hd.toggleAttribute('hidden', !hs);
   if (hs) {
     const f = (time * 0.55) % 1.25,
-      q = demoP[Math.min(demoP.length - 1, (f * demoP.length) | 0)],
+      q = hf ? [hf.x, hf.z] : demoP[Math.min(demoP.length - 1, (f * demoP.length) | 0)],
       [x, y] = proj(q[0], E.groundAt(q[0], q[1]) + 0.6, q[1]);
     hd.style.transform = `translate(${x - 17}px,${y - 3}px)`;
-    hd.style.opacity = demoP.length > 2 ? (f > 1.05 ? 0 : 1) : f % 0.62 < 0.4 ? 1 : 0.55;
+    hd.classList.toggle('press', !!hf);
+    hd.style.opacity = hf ? 1 : demoP.length > 2 ? (f > 1.05 ? 0 : 1) : f % 0.62 < 0.4 ? 1 : 0.55;
   }
   R.render(scene, cam);
 }

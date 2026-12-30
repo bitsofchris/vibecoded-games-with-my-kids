@@ -31,6 +31,7 @@ require('./player.js');
   const mk = (f) => {
       const st = B_(base[0]);
       st.kit = { ...base[1] };
+      st.me = JSON.parse(process.env.ME || '{}');
       const cost = f ? f(st) : 0;
       return [st, cost];
     },
@@ -70,6 +71,13 @@ require('./player.js');
   };
   for (const u of UNIT_ORDER) if (UNITS[u].open <= ch) T['+' + u] = add(u);
   for (const u of UNIT_ORDER) T[u + '^'] = (st) => (st.bays.some((b) => b.t == u) ? up(u)(st) : null);
+  for (const g of HERO_ORDER)
+    T[g] = (st) => {
+      const l = st.me[g] || 0;
+      if (HERO[g].cost[l] === undefined) return null;
+      st.me[g] = l + 1;
+      return HERO[g].cost[l];
+    };
   for (const g of GEAR_ORDER)
     T[g] = (st) => {
       const l = st.kit[g] || 0;

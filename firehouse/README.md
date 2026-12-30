@@ -1,6 +1,6 @@
 # Firehouse
 
-A 3D firefighting game. You are the commander: tap a unit, tap a fire or a place, and it goes. Earn money, build your station, clear 25 calls in 5 chapters, then see how long you last on the night shift.
+A 3D firefighting game. Read about the call, choose who to send, then **hold a finger on the fire to spray it yourself**. You are also the commander: tap a unit, tap a fire or a place, and it goes. Earn money for your own hose and your station, clear 25 calls in 5 chapters, then see how long you last on the night shift.
 
 Read this before changing the game. The repo's `AGENTS.md` still comes first.
 
@@ -30,6 +30,8 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 - **Fire:** a 90 × 144 grid with a real heat balance. Ground types: 0 bare, 1 lawn, 2 tall dry grass, 3 brush, 4 woods litter, 5 pasture, 6 water, 7 stubble.
 - **Forecast:** `buildCall` makes two or three possible fire fronts (`L.opts`) with odds. One is rolled on every visit (`L.pick`). Before the fire starts, only show the player `L.opts`, never the pick. Nobody can dig in `L.no`.
 - **Orders:** `round.send` (go there), `round.attack` (spray that until it is out), `round.protect` (dig round a home). An order interrupts everything. `u.cmd` holds it. When it is done, `choose` picks the next target.
+- **Your hose:** holding the screen (`round.hold`) hands the chosen unit's hose to the player. If that unit cannot reach, `bestHose` in `game.js` picks one that can. The strength is the unit's `flow` × `round.me.mul` × `round.hk`; `HERO` in `levels.js` holds the four upgrades (power, wide, reach, blast). `hk` fades faster than `wk` as calls get harder, so hose upgrades matter. `round.blast` is the big splash.
+- **Dispatch:** crew 1 always goes. `dispatchCap` says how many more: one per alarm (`alarms`, from `h`), plus the radio upgrade. `suits` rates each unit for a call and gives the few words on its button. A unit left at home is `null` in `crews` or `bays`, so ids stay the same.
 - **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
 - **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
 - **Difficulty:** `h` on each call, and `WK_` in `round.js` (how much weaker water gets as `h` rises). `AUTO` and `HIT` are how much water does when a unit aims alone and when the player picked the target.
@@ -42,6 +44,8 @@ Keep these when you change things:
 - Feel like a commander. Orders are obeyed at once and interrupt whatever a unit was doing.
 - One fixed view with no camera to move. Nothing covers the map: messages, countdown and bonus stay in the bottom panel.
 - Digging is for before the fire only, with a limit. During the fire it is all about water.
+- Active play: holding the hose is the strongest thing there is, the game teaches it, and its upgrades are big and permanent.
+- Details about the call first, then choose who goes. Always crew 1, plus a few more; bigger fires allow more.
 - Up to three crews of three. One training upgrade improves all of them.
 - Every upgrade must be worth buying, and different calls should suit different tools.
 - A building that was already burning never counts against you.
@@ -55,8 +59,8 @@ From the repo root, `python3 -m http.server 8123`, then open `http://localhost:8
 In the browser console, `game` gives you the running game: `game.S` (save), `game.round`, `game.load(8)` (call 9, counting from 0), `game.S.money=5000;game.station()`.
 
 ```bash
-# a full session with real touches on a small phone screen; must end with: errors []
-python3 firehouse/dev/touch-test.py
+# a full session with real touches on a small phone screen; each part must end with: errors []
+for k in 1 2 3 4 5 6 7; do python3 firehouse/dev/touch-test.py $k & done; wait
 # pictures of any moment, in /tmp/t0.png and so on
 python3 firehouse/dev/shots.py 390 844 "await go(8,'crew:2:2 brush engine',{saw:1});tk(20)"
 ```
@@ -65,7 +69,7 @@ The bots need only node:
 
 ```bash
 cd firehouse/dev/bots
-PACE=6 SLOP=.25 node campaign.js mixed     # a whole campaign with one wallet (also: crews, trucks, air, random)
+PACE=6 SLOP=.25 node campaign.js hero      # a whole campaign with one wallet, hose upgrades first (also: half, mixed, crews, trucks, air, random)
 PACE=6 SLOP=.25 ./spread.sh                # five campaigns side by side, a few minutes
 node upgrades.js 3 4                       # what each upgrade is worth in chapter 3, four tries each
 node orders.js                             # do units do as they are told?
@@ -73,7 +77,7 @@ node safety.js                             # do crews keep clear of the fire?
 node night-shift.js                        # how long the night shift lasts
 ```
 
-`PACE` is seconds between orders and `SLOP` is how often the bot does something silly. 6 and .25 stand for an average player.
+`PACE` is seconds between orders and `SLOP` is how often the bot does something silly. 6 and .25 stand for an average player. `HOLD` (default .6) is the share of the time the bot holds the hose, 0 for a player who only gives orders, and `AIM` is how many metres off it points. Bots choose who to dispatch with `suits`; `ALL=1` sends everybody.
 
 Last measured, before some small easing of the first chapters: about 57 of 75 stars on average over a campaign. Orders to go somewhere: 106 of 106 followed. Orders to spray: 72 of 81 within 9 seconds, and the rest were mostly too hot to reach. Crews trapped in 30 hard calls: 0. Swings of 3 to 5 stars between runs are only luck.
 

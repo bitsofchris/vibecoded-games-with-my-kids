@@ -11,7 +11,7 @@ let E,
   sound = true,
   slow = false,
   S = null;
-const fresh = () => ({ money: 0, crews: ['crew'], train: 1, bays: [null], kit: {}, stars: {}, skip: 1, shift: null, shiftBest: 0 });
+const fresh = () => ({ money: 0, crews: ['crew'], train: 1, bays: [null], kit: {}, me: {}, stars: {}, skip: 1, shift: null, shiftBest: 0 });
 S = fresh();
 try {
   sound = localStorage.getItem('firehouse.sound') !== '0';

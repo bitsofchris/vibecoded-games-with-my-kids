@@ -31,6 +31,8 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 - **Forecast:** `buildCall` makes two or three possible fire fronts (`L.opts`) with odds. One is rolled on every visit (`L.pick`). Before the fire starts, only show the player `L.opts`, never the pick. Nobody can dig in `L.no`.
 - **Orders:** `round.send` (go there), `round.attack` (spray that until it is out), `round.protect` (dig round a home). An order interrupts everything. `u.cmd` holds it. When it is done, `choose` picks the next target.
 - **Your hose:** holding the screen (`round.hold`) hands the chosen unit's hose to the player. If that unit cannot reach, `bestHose` in `game.js` picks one that can. The strength is the unit's `flow` × `round.me.mul` × `round.hk`; `HERO` in `levels.js` holds the four upgrades (power, wide, reach, blast). `hk` fades faster than `wk` as calls get harder, so hose upgrades matter. `round.blast` is the big splash.
+- **Wet ground:** the engine keeps the water in every patch of ground (`fireTex`, blue channel) and in every house wall. `wetten` in `scene.js` colours it: damp is darker, soaked is blue with glints and flattened grass. It is the real state, so blue grass really is harder to light, and it dries by itself.
+- **Seeing past the finger:** while a finger sprays, `bubble` in `scene.js` draws the scene again through a longer lens (`uLens` = 1: thin flames, no smoke, thin spray, stronger wet and dry) and shows it in a circle that keeps clear of the finger. The rim fills blue as the ground gets soaked and is orange while it burns. A mouse gets no bubble. `S.aim = 'above'` is the other way: no bubble, and the water lands above the finger (`held` in `game.js`). `'plain'` is neither.
 - **Dispatch:** crew 1 always goes. `dispatchCap` says how many more: one per alarm (`alarms`, from `h`), plus the radio upgrade. `suits` rates each unit for a call and gives the few words on its button. A unit left at home is `null` in `crews` or `bays`, so ids stay the same.
 - **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
 - **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
@@ -45,6 +47,7 @@ Keep these when you change things:
 - One fixed view with no camera to move. Nothing covers the map: messages, countdown and bonus stay in the bottom panel.
 - Digging is for before the fire only, with a limit. During the fire it is all about water.
 - Active play: holding the hose is the strongest thing there is, the game teaches it, and its upgrades are big and permanent.
+- See what is wet, like the wind can be seen. The finger must not hide what it is spraying.
 - Details about the call first, then choose who goes. Always crew 1, plus a few more; bigger fires allow more.
 - Up to three crews of three. One training upgrade improves all of them.
 - Every upgrade must be worth buying, and different calls should suit different tools.

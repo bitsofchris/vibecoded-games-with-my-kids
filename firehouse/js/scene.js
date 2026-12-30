@@ -44,14 +44,19 @@ let R,
 const SUN = new T3.Vector3(-0.6, 0.62, 0.46).normalize(),
   W_ = { value: new T3.Vector3(0, 0, 1) },
   T_ = { value: 0 },
-  G_ = { value: new T3.Vector2(1, 0) };
+  G_ = { value: new T3.Vector2(1, 0) },
+  LENS_ = { value: 0 }; // 1 while the zoom bubble is being drawn: wet and dry are shown more strongly there
 // wind for anything that grows: gusts roll across the map as waves, and everything leans the way they blow
 const BLOW =
-    'uniform vec3 uW;uniform vec2 uGu;float gustAt(vec2 p){float w=dot(p,uW.xz),c=p.x*uW.z-p.y*uW.x;float a=.5+.5*sin(w*.21-uGu.y+sin(c*.17+uTime*.35)*1.5);return a*a*(.35+.65*uGu.x);}vec3 lean(mat4 m,vec2 d){vec3 v=vec3(d.x,0.,d.y);return vec3(dot(m[0].xyz,v)/dot(m[0].xyz,m[0].xyz),0.,dot(m[2].xyz,v)/dot(m[2].xyz,m[2].xyz));}\n',
+    'uniform vec3 uW;uniform vec2 uGu;uniform float uLens;float gustAt(vec2 p){float w=dot(p,uW.xz),c=p.x*uW.z-p.y*uW.x;float a=.5+.5*sin(w*.21-uGu.y+sin(c*.17+uTime*.35)*1.5);return a*a*(.35+.65*uGu.x);}vec3 lean(mat4 m,vec2 d){vec3 v=vec3(d.x,0.,d.y);return vec3(dot(m[0].xyz,v)/dot(m[0].xyz,m[0].xyz),0.,dot(m[2].xyz,v)/dot(m[2].xyz,m[2].xyz));}\n',
   blow = (s) => {
     s.uniforms.uW = W_;
     s.uniforms.uGu = G_;
+    s.uniforms.uLens = LENS_;
   };
+// wet things: darker and bluer the more water they hold, and once soaked they shine and glint
+const WET =
+  'vec3 wetten(vec3 g,float w,float gl,float ln){float s=smoothstep(.50,.92,w),l=dot(g,vec3(.35,.5,.15)),e=smoothstep(.10,.26,w)*(1.-smoothstep(.30,.52,w));vec3 damp=g*vec3(.42,.60,.78);vec3 soak=vec3(.012,.075,.21)+l*vec3(.10,.42,.95);vec3 c=mix(g,damp,smoothstep(.03,.40,w)*.9);c=mix(c,soak,s*(.74+.16*ln));return c+vec3(.10,.26,.42)*e*(.35+.4*ln)+vec3(.55,.85,1.15)*gl*s*(.75+.35*ln);}\n';
 function noiseTex() {
   const N = 256,
     o = new Uint8Array(N * N * 4),
@@ -439,6 +444,7 @@ function setup(flameImg, smokeImg) {
       'uniform sampler2D uBed,uWet,uMap,uN,uFire,uPlan;varying vec2 vP;varying float vY;vec3 emb=vec3(0.);\n' +
       GLOW +
       BLOW +
+      WET +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -446,7 +452,7 @@ function setup(flameImg, smokeImg) {
    float cut=smoothstep(.03,.11,abs(b.g)+(n2.g-.5)*.05);vec3 soil=mix(vec3(.20,.105,.055),vec3(.36,.21,.115),n2.b);g=mix(g,soil,cut);
    vec4 f=texture2D(uFire,uv+(n.rg-.5)*.012);float ch=smoothstep(.18,.55,f.g+(n2.r-.5)*.35)*(1.-cut);vec3 coal=mix(vec3(.016,.014,.014),vec3(.075,.066,.062),n2.g);coal=mix(coal,vec3(.34,.32,.30),smoothstep(.70,.95,n2.b)*.55);g=mix(g,coal,ch);
    float hot=clamp(f.r*1.6,0.,1.);float speck=smoothstep(.60,.86,n2.b*.6+n.g*.4+.10*sin(uTime*2.+n.r*20.));emb=vec3(1.9,.42,.05)*(hot*(.25+1.2*speck)+ch*(1.-smoothstep(.75,1.,f.g))*speck*.5);
-   float mw=clamp(-f.a*1.35,0.,1.)*(1.-cut)*(1.-ch);g=mix(g,vec3(.46,.37,.17)*(.8+.4*n2.r),mw*.62);g=mix(g,g*vec3(1.6,.30,.24)+vec3(.22,.02,.01),clamp(f.a,0.,1.)*.75);float grassy=smoothstep(.10,.24,max(g.r,g.g)-g.b)*(1.-cut)*(1.-ch);g*=1.+grassy*(gustAt(vP+(n.rg-.5)*5.)-.28)*.62;float wet=max(smoothstep(-.32,-.03,texture2D(uWet,uv).r-b.r),clamp(f.b,0.,1.)*.8);g=mix(g,g*vec3(.50,.60,.70),wet);vec4 pl=texture2D(uPlan,uv);g=mix(g,pl.rgb,pl.a*.8);emb+=pl.rgb*pl.a*.16;diffuseColor.rgb*=g;`,
+   float mw=clamp(-f.a*1.35,0.,1.)*(1.-cut)*(1.-ch);g=mix(g,vec3(.46,.37,.17)*(.8+.4*n2.r),mw*.62);g=mix(g,g*vec3(1.6,.30,.24)+vec3(.22,.02,.01),clamp(f.a,0.,1.)*.75);float grassy=smoothstep(.10,.24,max(g.r,g.g)-g.b)*(1.-cut)*(1.-ch);g*=1.+grassy*(gustAt(vP+(n.rg-.5)*5.)-.28)*.62;float wet=max(smoothstep(-.32,-.03,texture2D(uWet,uv).r-b.r),clamp(f.b+(n2.r-.5)*.25*step(.03,f.b),0.,1.));float gl=smoothstep(.70,.80,n2.g*.62+n.b*.30+.13*sin(uTime*1.7+n2.r*25.+vP.x*.6));g=wetten(g,wet,gl,uLens);g=mix(g,g*vec3(1.12,1.02,.86)+vec3(.03,.015,0.),uLens*(1.-wet)*(1.-ch)*.6);vec4 pl=texture2D(uPlan,uv);g=mix(g,pl.rgb,pl.a*.8);emb+=pl.rgb*pl.a*.16;diffuseColor.rgb*=g;`,
         )
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=emb+diffuseColor.rgb*fireLight(vec3(vP.x,vY,vP.y),vec3(0.))*1.25;');
   };
@@ -501,6 +507,7 @@ function setup(flameImg, smokeImg) {
         .replace('#include <beginnormal_vertex>', mv + 'vec3 objectNormal=qr(pq,normal);')
         .replace('#include <begin_vertex>', 'vec3 transformed=qr(pq,position)+pp.xyz;vS=aS;vC=aC;vB=texelFetch(uB,ivec2(ii,0),0);vWp=transformed;');
     s.fragmentShader =
+      WET +
       'uniform sampler2D uN;varying vec4 vS,vB;varying vec3 vC,vWp;vec3 em2=vec3(0.);float h1(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}\n' +
       GLOW +
       s.fragmentShader
@@ -516,7 +523,7 @@ function setup(flameImg, smokeImg) {
      c*=.80+.20*smoothstep(0.,.7,u.y);}}
    vec3 n=texture2D(uN,u*.21+vC.xy).rgb,n2=texture2D(uN,u*.6).rgb;float bn=vB.r*1.35+vB.g*.42;float ch=smoothstep(.0,.30,bn-.55*n.r-.20*n2.g+.06);vec3 coal=mix(vec3(.012),vec3(.07,.06,.055),n2.g);c=mix(c,coal,ch*.97);
    float rim=smoothstep(.0,.12,bn-.55*n.r-.20*n2.g+.10)*(1.-smoothstep(.12,.42,bn-.55*n.r-.20*n2.g+.06));em2=vec3(2.6,.60,.06)*(rim*vB.g*1.1+ch*vB.g*smoothstep(.62,.9,n2.b)*.9);em2+=win*vB.a*vec3(2.4,.85,.16)*(.75+.35*sin(uTime*13.+vC.x*40.+u.x*3.))*(1.-ch*.4);
-   diffuseColor.rgb*=c*mix(1.,.62,vB.b*(1.-ch));}`,
+   float gl=smoothstep(.70,.80,n2.g*.6+n.b*.3+.13*sin(uTime*1.9+u.y*3.+n.r*20.));diffuseColor.rgb=wetten(diffuseColor.rgb*c,clamp(vB.b,0.,1.)*(1.-ch*.4)*.8,gl,0.);}`,
         )
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=em2+diffuseColor.rgb*fireLight(vWp,vec3(0.));');
   };
@@ -549,11 +556,11 @@ function setup(flameImg, smokeImg) {
       blending: T3.CustomBlending,
       blendSrc: T3.OneFactor,
       blendDst: T3.OneMinusSrcAlphaFactor,
-      uniforms: { uF: { value: dataTex(flameImg, true) }, uT: T_, uW: W_, uCam: { value: new T3.Vector3() } },
+      uniforms: { uF: { value: dataTex(flameImg, true) }, uT: T_, uW: W_, uLens: LENS_, uCam: { value: new T3.Vector3() } },
       vertexShader: `attribute vec4 aA,aB;uniform float uT;uniform vec3 uW,uCam;varying vec2 a0,a1;varying float mx,vy,vk;varying vec2 q;vec2 cell(float f){f=mod(f,48.);return vec2(mod(f,8.),floor(f/8.));}
   void main(){float H=aA.w/.66,big=step(.5,aB.w);float U=uW.y;float lean=(1.25*sqrt(U*U/(9.8*max(aA.w,.6))))*(aB.w>.5?.30:.42);vec3 b=aA.xyz,V=normalize(uCam-b),side=normalize(cross(vec3(0.,1.,0.),V)),cu=cross(V,side);vec3 up=normalize(vec3(uW.x*lean,1.,uW.z*lean)+cu*.9);vec3 r=normalize(cross(up,V));float y=position.y;float bend=y*y*.35+y*.65;vec3 p=b+r*position.x*max(aB.x/.62,H*.42)+vec3(0.,1.,0.)*H*y*up.y+vec3(up.x,0.,up.z)*H*mix(y,bend,.5)+V*.4;
   float t=uT*(26.+8.*fract(aB.y*7.))/max(1.,sqrt(aA.w*.35))+aB.y*48.;float f=floor(t);mx=t-f;float row=big*6.;vec2 u=vec2(aB.y>.5?position.x+.5:.5-position.x,.90-.90*y);u.x=clamp(u.x,.012,.988);a0=(cell(f)+vec2(0.,row)+u)/vec2(8.,12.);a1=(cell(f+1.)+vec2(0.,row)+u)/vec2(8.,12.);vy=y;vk=aB.z;q=vec2(position.x*2.,y);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);vec4 nr=projectionMatrix*viewMatrix*vec4(p+V*(aB.w>1.5?6.:aB.w>.5?2.5:1.2),1.);gl_Position.z=nr.z/nr.w*gl_Position.w;}`,
-      fragmentShader: `uniform sampler2D uF;varying vec2 a0,a1;varying float mx,vy,vk;varying vec2 q;void main(){vec3 s=mix(texture2D(uF,a0).rgb,texture2D(uF,a1).rgb,mx);float e=s.r*s.r;float t=s.g;float ft=smoothstep(0.,.20,vy-.10*q.x*q.x);e*=ft;float a=s.b*.55*ft;if(e+a<.006)discard;float k=clamp((t-.34)*1.7+e*.35,0.,1.);vec3 c=mix(vec3(1.,.13,.012),vec3(1.,.43,.055),smoothstep(0.,.55,k));c=mix(c,vec3(1.,.80,.34),smoothstep(.50,1.,k));c*=e*1.55;c+=vec3(1.,.66,.26)*smoothstep(.70,1.,e)*.28;gl_FragColor=vec4(pow(c,vec3(.80)),clamp(a+e*.62,0.,1.));}`,
+      fragmentShader: `uniform sampler2D uF;uniform float uLens;varying vec2 a0,a1;varying float mx,vy,vk;varying vec2 q;void main(){vec3 s=mix(texture2D(uF,a0).rgb,texture2D(uF,a1).rgb,mx);float e=s.r*s.r;float t=s.g;float ft=smoothstep(0.,.20,vy-.10*q.x*q.x);e*=ft;float a=s.b*.55*ft;if(e+a<.006)discard;float k=clamp((t-.34)*1.7+e*.35,0.,1.);vec3 c=mix(vec3(1.,.13,.012),vec3(1.,.43,.055),smoothstep(0.,.55,k));c=mix(c,vec3(1.,.80,.34),smoothstep(.50,1.,k));c*=e*1.55;c+=vec3(1.,.66,.26)*smoothstep(.70,1.,e)*.28;gl_FragColor=vec4(pow(c,vec3(.80)),clamp(a+e*.62,0.,1.))*(1.-uLens*(.30+.45*smoothstep(.12,.6,vy)));}`,
     }),
   );
   flames.frustumCulled = false;
@@ -588,11 +595,11 @@ function setup(flameImg, smokeImg) {
         transparent: true,
         depthWrite: false,
         blending: add ? T3.AdditiveBlending : T3.NormalBlending,
-        uniforms: { uS: { value: 1 } },
+        uniforms: { uS: { value: 1 }, uLens: LENS_ },
         vertexShader:
           'attribute vec4 aK;uniform float uS;varying vec4 k;void main(){k=vec4(aK.rgb,aK.a<0.?.42:.85);vec4 p=viewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=max(abs(aK.a)*uS/-p.z,1.5);}',
         fragmentShader:
-          'varying vec4 k;void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;gl_FragColor=vec4(k.rgb,k.a*smoothstep(1.,.2,r));}',
+          'uniform float uLens;varying vec4 k;void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;gl_FragColor=vec4(k.rgb,k.a*smoothstep(1.,.2,r)*(1.-.72*uLens));}',
       }),
     );
     m.frustumCulled = false;
@@ -648,18 +655,19 @@ function setup(flameImg, smokeImg) {
     s.uniforms.uPlan = mats.plan;
     blow(s);
     s.vertexShader =
-      'uniform sampler2D uFire,uPlan;varying vec4 vPl;uniform float uTime;varying float vCh,vGu;\n' +
+      'uniform sampler2D uFire,uPlan;varying vec4 vPl;uniform float uTime;varying float vCh,vGu,vWt,vGl;\n' +
       BLOW +
       s.vertexShader.replace(
         '#include <begin_vertex>',
-        `vec3 transformed=position;vec4 o4=instanceMatrix*vec4(0.,0.,0.,1.);vec4 fv=texture2D(uFire,o4.xz/vec2(60.,96.));vPl=texture2D(uPlan,o4.xz/vec2(60.,96.));vCh=max(clamp(fv.g*1.5,0.,1.),clamp(fv.r*2.,0.,1.));float live=(1.-${shr}*smoothstep(.25,.95,fv.g))*(1.-smoothstep(.35,.8,-fv.a));transformed.y*=live;transformed.xz*=mix(1.,live,.4);vGu=gustAt(o4.xz);float sw=${sway}*max(position.y,0.)*live*uW.y*(.03+.24*vGu)*(1.+.22*sin(uTime*8.+o4.x*2.3+o4.z*1.7));transformed+=lean(instanceMatrix,uW.xz*sw);transformed.y*=1.-min(.45,sw*.28);`,
+        `vec3 transformed=position;vec4 o4=instanceMatrix*vec4(0.,0.,0.,1.);vec4 fv=texture2D(uFire,o4.xz/vec2(60.,96.));vPl=texture2D(uPlan,o4.xz/vec2(60.,96.));vCh=max(clamp(fv.g*1.5,0.,1.),clamp(fv.r*2.,0.,1.));vWt=clamp(fv.b,0.,1.);vGl=smoothstep(.93,1.,sin(uTime*1.5+o4.x*7.3+o4.z*5.1));float live=(1.-${shr}*smoothstep(.25,.95,fv.g))*(1.-smoothstep(.35,.8,-fv.a));transformed.y*=live*(1.-.30*vWt);transformed.xz*=mix(1.,live,.4);vGu=gustAt(o4.xz);float sw=${sway}*max(position.y,0.)*live*uW.y*(.03+.24*vGu)*(1.+.22*sin(uTime*8.+o4.x*2.3+o4.z*1.7));transformed+=lean(instanceMatrix,uW.xz*sw);transformed.y*=1.-min(.45,sw*.28);`,
       );
     s.fragmentShader =
-      'varying float vCh,vGu;varying vec4 vPl;\n' +
+      'varying float vCh,vGu,vWt,vGl;varying vec4 vPl;uniform float uLens;\n' +
+      WET +
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
-          '#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.015,.014),vCh);diffuseColor.rgb=mix(diffuseColor.rgb,vPl.rgb,vPl.a*.8);diffuseColor.rgb*=1.+(vGu-.3)*' +
+          '#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.015,.014),vCh);diffuseColor.rgb=wetten(diffuseColor.rgb,vWt,vGl,uLens);diffuseColor.rgb=mix(diffuseColor.rgb,vPl.rgb,vPl.a*.8);diffuseColor.rgb*=1.+(vGu-.3)*' +
             (sway == '1.' ? '.75' : '.3') +
             ';',
         )
@@ -1458,6 +1466,86 @@ function frame() {
   place(view.tx, view.tz);
   const s = (R.getPixelRatio() * ch) / (2 * Math.tan((cam.fov * Math.PI) / 360));
   spray.material.uniforms.uS.value = sparks.material.uniforms.uS.value = s;
+}
+// the zoom bubble: the same scene through a longer lens, drawn first into a corner of the canvas, copied, and shown in a circle above the finger
+let bubT = null,
+  bubM = null,
+  bubS = null,
+  bubC = null,
+  bubN = 0;
+const BUB = { on: 0, x: 0, y: 0, r: 80, zoom: 2.3, wet: 0, hot: 0 };
+function bubble(P, side) {
+  // P: the spot the water lands on. side: how many canvas pixels to draw
+  if (!bubM) {
+    bubM = new T3.Mesh(
+      new T3.PlaneGeometry(2, 2),
+      new T3.ShaderMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: { uF: { value: null }, uC: { value: new T3.Vector4() }, uV: { value: new T3.Vector2() }, uK: { value: new T3.Vector4() } },
+        vertexShader:
+          'uniform vec4 uC;uniform vec2 uV;varying vec2 q;void main(){q=position.xy*1.16;vec2 p=uC.xy+q*uC.z*vec2(1.,-1.);gl_Position=vec4(p.x/uV.x*2.-1.,1.-p.y/uV.y*2.,0.,1.);}',
+        // the rim fills with blue as the ground under the water gets soaked, and is orange while it burns
+        fragmentShader: `uniform sampler2D uF;uniform vec4 uC,uK;varying vec2 q;void main(){float r=length(q),px=1./uC.z;if(r>1.15)discard;vec3 c=texture2D(uF,q*.5+.5).rgb;float a=1.;
+ float an=atan(q.x,q.y)/6.28318;an=an<0.?an+1.:an;vec3 rim=mix(vec3(.17,.11,.17),mix(vec3(.20,.62,1.),vec3(.55,1.,.95),step(.97,uK.x)),step(an,uK.x));rim=mix(rim,vec3(1.,.42,.08),uK.y*step(uK.x,an));
+ c=mix(c,rim,smoothstep(1.-9.*px,1.-7.5*px,r));c=mix(c,vec3(1.),smoothstep(1.-1.5*px,1.,r));a=1.-smoothstep(1.+1.*px,1.+2.5*px,r);float sh=.35*(1.-smoothstep(1.,1.14,r));gl_FragColor=vec4(c*a,a+sh*(1.-a));}`,
+        blending: T3.CustomBlending,
+        blendSrc: T3.OneFactor,
+        blendDst: T3.OneMinusSrcAlphaFactor,
+      }),
+    );
+    bubM.frustumCulled = false;
+    bubS = new T3.Scene();
+    bubS.add(bubM);
+    bubC = new T3.PerspectiveCamera(10, 1, 20, 900);
+  }
+  const px = R.getPixelRatio(),
+    cv = R.domElement;
+  side = Math.min(side, cv.width, cv.height);
+  if (!bubT || bubT.image.width != side) {
+    if (bubT) bubT.dispose();
+    bubT = new T3.FramebufferTexture(side, side);
+    bubT.minFilter = bubT.magFilter = T3.LinearFilter;
+    bubM.material.uniforms.uF.value = bubT;
+    bubN = 0;
+  }
+  if (bubN++ % 2) return; // every other frame is enough
+  bubC.position.copy(cam.position);
+  bubC.lookAt(P[0], P[1] + 0.6, P[2]);
+  bubC.fov = (Math.atan((Math.tan((cam.fov * Math.PI) / 360) * (BUB.r * 2)) / BUB.zoom / ch) * 360) / Math.PI;
+  bubC.updateProjectionMatrix();
+  bubC.updateMatrixWorld();
+  const uS = spray.material.uniforms.uS,
+    s0 = uS.value,
+    sh = R.shadowMap.autoUpdate,
+    s = side / px;
+  uS.value = sparks.material.uniforms.uS.value = side / (2 * Math.tan((bubC.fov * Math.PI) / 360));
+  LENS_.value = 1;
+  R.shadowMap.autoUpdate = false;
+  smoke.visible = false;
+  R.setViewport(0, 0, s, s);
+  R.setScissor(0, 0, s, s);
+  R.setScissorTest(true);
+  R.render(scene, bubC);
+  R.copyFramebufferToTexture(new T3.Vector2(0, 0), bubT);
+  R.setScissorTest(false);
+  R.setViewport(0, 0, cw, ch);
+  smoke.visible = true;
+  R.shadowMap.autoUpdate = sh;
+  LENS_.value = 0;
+  uS.value = sparks.material.uniforms.uS.value = s0;
+}
+function showBubble() {
+  const u = bubM.material.uniforms,
+    k = BUB.on,
+    e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // pops out with a little overshoot
+  u.uC.value.set(BUB.x, BUB.y, BUB.r * Math.max(0.01, e), 0);
+  u.uV.value.set(cw, ch);
+  u.uK.value.set(BUB.wet, BUB.hot, 0, 0);
+  R.autoClear = false;
+  R.render(bubS, bubC);
+  R.autoClear = true;
 }
 function fit() {
   const [X0, Z0, X1, Z1] = L.area,

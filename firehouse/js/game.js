@@ -1043,7 +1043,7 @@ function drawPlans() {
         const A = u.aim || u.jobs[0].aim,
           d = Math.hypot(A[0] - u.x, A[2] - u.z),
           k = Math.min(1, round.handReach(u) / Math.max(0.1, d));
-        add(PC.spray, [[u.x + (A[0] - u.x) * k, u.z + (A[2] - u.z) * k]], round.me.spread + 0.6 + Math.min(d, round.handReach(u)) * 0.02, { hot: 1 });
+        add(PC.spray, [[u.x + (A[0] - u.x) * k, u.z + (A[2] - u.z) * k]], round.me.spread + 0.6 + Math.min(d, round.handReach(u)) * 0.02, { hot: 1, clear: 1 });
       }
       // whose job is what: an outline in the unit's own colour round the home or the spot it was given
       if (u.post) {
@@ -1191,7 +1191,7 @@ function drawPlans() {
       if (l.p.length == 1) c.lineTo(l.p[0][0] * Z + 0.01, l.p[0][1] * Z);
       c.stroke();
     };
-    const a = l.dim ? 0.18 : l.hot ? 0.62 : 0.42;
+    const a = l.clear ? 0.05 : l.dim ? 0.18 : l.hot ? 0.62 : 0.42; // the ring round your own water stays clear, so you see what gets wet
     if (l.ring) {
       c.fillStyle = `rgba(${l.col},.13)`;
       c.beginPath();
@@ -1262,6 +1262,68 @@ const SPRAY = () => {
   return !!u && !u.cool && u.flow > 0 && !DRAW();
 };
 const HOLD_T = 0.24;
+// a finger covers what it points at. S.aim says what to do about it: a zoom bubble (nothing saved), 'above' (the water lands above the finger) or 'plain'
+const LIFT = 62,
+  held = (f) => (f.touch && S.aim == 'above' && SPRAY() && (f.spray || f.moved || f.t >= HOLD_T) ? [f[0], f[1] - LIFT] : f);
+// the spot your water lands on, and how wet the ground is there: 0 dry, 1 soaked all over
+const landing = () => {
+  const u = round.ground.find((o) => o.finger),
+    a = u && (u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim));
+  if (!a) return null;
+  const k = Math.min(1, round.handReach(u) / Math.max(0.1, Math.hypot(a[0] - u.x, a[2] - u.z))),
+    x = u.x + (a[0] - u.x) * k,
+    z = u.z + (a[2] - u.z) * k;
+  return [x, k < 1 ? E.groundAt(x, z) : a[1], z];
+};
+function soaked(x, z) {
+  const R = round.me.spread;
+  let n = 0,
+    w = 0,
+    h = 0;
+  for (let i = -3; i <= 3; i++)
+    for (let j = -3; j <= 3; j++) {
+      if (i * i + j * j > 10) continue;
+      const X = Math.max(0, Math.min(59.9, x + (i * R) / 3)),
+        Z = Math.max(0, Math.min(95.9, z + (j * R) / 3));
+      n++;
+      if (E.cellLit(X, Z)) h++;
+      else w += E.cellFuel(X, Z) < 0.05 ? 1 : Math.min(1, E.cellWet(X, Z) / 1.05);
+    }
+  return [w / n, h / n];
+}
+let bubP = null,
+  bubQ = 0;
+function bubbleTick(dt) {
+  const on = mode == 'play' && finger && finger.spray && finger.touch && !S.aim,
+    p = on && landing();
+  if (p) {
+    bubP = p;
+    BUB.r = Math.max(66, Math.min(112, Math.min(cw, ch) * 0.185));
+    const r = BUB.r + 8,
+      up = finger[1] - r - 58;
+    let x = finger[0],
+      y = up;
+    // no room above: move to the side of the finger that has more space
+    if (up - r < TOP) {
+      y = TOP + r;
+      const gap = finger[1] - y,
+        need = Math.sqrt(Math.max(0, (r + 50) ** 2 - gap * gap));
+      x += (finger[0] > cw / 2 ? -1 : 1) * need;
+    }
+    x = Math.max(r, Math.min(cw - r, x));
+    const f = BUB.on > 0.05 ? Math.min(1, dt * 14) : 1;
+    BUB.x += (x - BUB.x) * f;
+    BUB.y += (y - BUB.y) * f;
+    if ((bubQ -= dt) <= 0) {
+      bubQ = 0.1;
+      const [w, h] = soaked(p[0], p[2]);
+      BUB.wetTo = w;
+      BUB.hot = h > 0 ? 1 : 0;
+    }
+    BUB.wet += ((BUB.wetTo || 0) - BUB.wet) * Math.min(1, dt * 8);
+  } else BUB.wet = 0;
+  BUB.on = Math.max(0, Math.min(1, BUB.on + (p ? dt : -dt * 1.4) / 0.16));
+}
 function bestHose(x, z) {
   const r = round,
     can = (o) => o.flow && o.st == 'ok' && !o.rescue && !o.filling && !o.fillGo && !o.dry && o.water > o.cap * 0.04,
@@ -1338,7 +1400,7 @@ function use(dt) {
   finger.t = (finger.t || 0) + dt;
   // the first moment of a hold: if the chosen unit cannot help there (a helicopter, an empty tank, too far), the best hose takes over
   if (r.lit && !finger.spray && !finger.moved && !adj && !group && finger.t >= HOLD_T) {
-    const g = aimAt(finger),
+    const g = aimAt(held(finger)),
       h = g && bestHose(g[0], g[2]);
     if (h && h != u) {
       pick(h.id);
@@ -1347,7 +1409,7 @@ function use(dt) {
     }
   }
   if (!adj && !DRAW() && !u.cool && !finger.moved && finger.t < HOLD_T) return; // a short tap gives an assignment; only holding or dragging takes over the hose
-  const g = aimAt(finger, DRAW() || !!adj);
+  const g = aimAt(adj ? finger : held(finger), DRAW() || !!adj);
   if (!g) return;
   let q = clampQ(g);
   if (adj) {
@@ -2329,6 +2391,7 @@ cv.addEventListener('pointerdown', (e) => {
   finger.y0 = e.clientY;
   finger.moved = false;
   finger.t = 0;
+  finger.touch = e.pointerType != 'mouse';
   path = [];
   const v = verb();
   adj = mode == 'play' ? grabPlan(finger) : null;
@@ -2593,6 +2656,7 @@ function tick(dt) {
   effects(dt);
   vehicles(dt);
   const mine = hose(dt);
+  bubbleTick(dt);
   shake = Math.max(0, shake - dt);
   sync(false);
   hud();
@@ -2643,7 +2707,9 @@ function draw() {
     hd.classList.toggle('press', !!hf);
     hd.style.opacity = hf ? 1 : demoP.length > 2 ? (f > 1.05 ? 0 : 1) : f % 0.62 < 0.4 ? 1 : 0.55;
   }
+  if (BUB.on > 0 && bubP) bubble(bubP, Math.round(BUB.r * 2 * R.getPixelRatio()));
   R.render(scene, cam);
+  if (BUB.on > 0 && bubP) showBubble();
 }
 let last = 0,
   fr = 0,

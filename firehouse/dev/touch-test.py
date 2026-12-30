@@ -71,7 +71,7 @@ with sync_playwright() as p:
             t=J(f"(()=>{{const u=game.round.{id},T=game.round.targets.filter(t=>t.k==1&&Math.hypot(t.x-u.x,t.z-u.z)<26&&(u.type!='engine'||game.round.roadGap(t.x,t.z)<18));const t=T[T.length*{(k*7%10)/10}|0];return t&&[t.x,t.y,t.z]}})()")
             if not t:continue
             x,y=pg.evaluate(f'game.proj({t[0]},{t[1]}+.5,{t[2]})');T('touchStart',x,y);T('touchEnd');c=J(f'JSON.stringify(game.round.{id}.cmd)');n=0
-            while n<420 and not J(f"(()=>{{const u=game.round.{id},a=u.aim||u.jobs&&u.jobs[0]&&u.jobs[0].aim;return !!((u.spray||u.wet)&&a&&Math.hypot(a[0]-{t[0]},a[2]-{t[2]})<6)}})()"):J('game.step(3)');n+=3
+            while n<420 and not J(f"(()=>{{const u=game.round.{id},a=u.aim||u.jobs&&u.jobs[0]&&u.jobs[0].aim;return !!((u.spray||u.wet)&&a&&Math.hypot(a[0]-{t[0]},a[2]-{t[2]})<6)}})()"):J('for(let i=0;i<3;i++)game.tick(1/60)');n+=3
             ok.append((id,round(n/60,2),c is not None and c!='null'));J('game.step(40)')
         print('tapped a flame, seconds until water lands there',ok);pg.screenshot(path='/tmp/t7.png')
         pg.tap('[data-t=u0]',force=True);J("game.round.u0.heat=0");A=J('game.L.area')
@@ -106,6 +106,8 @@ with sync_playwright() as p:
         go(7);b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*3)');pg.tap('#early');J('game.step(60*7)')
         F=J("(()=>{const t=game.round.targets.filter(t=>t.k==1).sort((a,b)=>a.hd-b.hd)[0];return[...game.proj(t.x,t.y,t.z),t.x,t.z]})()");near=f"game.round.targets.filter(t=>t.k==1&&Math.hypot(t.x-{F[2]},t.z-{F[3]})<4).length";n0=J(near)
         T('touchStart',F[0],F[1]);J('game.step(60)');print('holding:',J("game.round.units.filter(u=>u.finger).map(u=>u.name+' '+game.status(u)).join()"))
+        # the zoom bubble, then the other way to aim: the water lands above the finger
+        land="(()=>{const a=landing(),q=game.proj(a[0],a[1],a[2]);return Math.round(q[1])})()";print('zoom bubble open',J('BUB.on==1'),'inside the screen',J('BUB.x-BUB.r>=0&&BUB.x+BUB.r<=innerWidth&&BUB.y-BUB.r>=0'),'rim shows wet',J('BUB.wet>0'));y0=J(land);J("game.S.aim='above'");J('game.step(20)');print('aim above: bubble gone',J('BUB.on==0'),'water moved up by',y0-J(land));J('delete game.S.aim');J('game.step(20)')
         pg.dispatch_event('#blast','pointerdown');print('blast fired',J('game.round.me.wait>0'));J('game.step(60*3)');T('touchEnd');J('game.step(10)');print('flames there before and after',n0,J(near),'nobody left holding',J("game.round.units.every(u=>!u.finger)"));pg.dispatch_event('#blast','pointerdown');print('no second blast yet',J('!game.round.me.shot'))
         # with a helicopter chosen, holding hands the job to the nearest hose
         J("game.S.crews=['crew'];game.S.bays=[{t:'heli',l:1}]");go(5);J('game.step(5)');b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*2)');pg.tap('#early');J('game.step(60*4)');pg.tap('[data-k=heli]')

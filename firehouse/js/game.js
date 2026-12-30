@@ -409,13 +409,16 @@ function jetFlames() {
   round.jets.forEach((J, i) => {
     (J || []).forEach((j, k) => {
       if (j.f < 0.06) return;
-      const H = round.jetLen(j) * (1 + 0.12 * Math.sin(time * 7 + k * 2.1 + i)) * (j.cover ? 0.9 : 1),
-        w = (j.win ? 1.2 : 1.8) + j.f * (j.win ? 1.2 : 1.8),
+      const H = round.jetLen(j) * (1 + 0.12 * Math.sin(time * 7 + k * 2.1 + i)) * (j.cover ? 0.93 : 1),
+        w = (j.win ? 1.5 : 2.1) + j.f * (j.win ? 1.7 : 2.4),
         ph = (i * 0.37 + k * 0.23) % 1,
         at = (d, x, h, W, p) => o.push([j.x + j.n[0] * d + x, j.y - 0.35 + (j.win ? 0 : -0.3), j.z + j.n[2] * d, h, W, (ph + p) % 1, 1, 2]);
-      at(0.35, 0, H, w, 0);
-      at(0.75, -0.28 * w, H * 0.62, w * 0.75, 0.41);
-      at(0.8, 0.28 * w, H * 0.72, w * 0.75, 0.77);
+      // several flames in one place, each at its own moment, so that it never looks thin
+      at(0.4, 0, H, w, 0);
+      at(0.55, 0.1 * w, H * 0.85, w * 1.05, 0.53);
+      at(0.8, -0.3 * w, H * 0.66, w * 0.85, 0.41);
+      at(0.85, 0.3 * w, H * 0.74, w * 0.85, 0.77);
+      at(1, 0, H * 0.45, w * 1.25, 0.19);
       // just broken through: a ball of fire rolls out
       if (j.boom) at(1.3, 0, H * 1.35, w * 1.5, 0.2);
     });
@@ -1428,7 +1431,7 @@ function sightTick(dt) {
       for (const j of J || []) {
         const on = j.cover > 0;
         // dark smoke pushes out hard just before the flames break through, and rolls off the top of big ones
-        if (!j.open && j.f > 0.08 && Math.random() < dt * 26) puff(j.x + j.n[0] * 0.5, j.y + 0.2, j.z + j.n[2] * 0.5, 0.6, 2.1, 1.3, 0.75, [0.1, 0.09, 0.09], 0.8, 5);
+        if (j.warn > 0 && Math.random() < dt * 26) puff(j.x + j.n[0] * 0.5, j.y + 0.2, j.z + j.n[2] * 0.5, 0.6, 2.1, 1.3, 0.75, [0.1, 0.09, 0.09], 0.8, 5);
         if (j.open && j.f > 0.3 && !on && Math.random() < dt * 9 * j.f) puff(j.x + j.n[0] * 0.8, j.y + round.jetLen(j) * 0.8, j.z, 0.9, 3.4, 2.2, 0.5, [0.12, 0.11, 0.11], 1.4, 3.5);
         if (j.open && !j.win && Math.random() < dt * 16 * j.f) chips3(j.x, j.y + 1.5, j.z, 1, [1, 0.62, 0.18], 7, 0.16);
         if (j.f > 0.08 && Math.random() < dt * (on ? 22 : 5))
@@ -1478,7 +1481,7 @@ function sightTick(dt) {
     Snd.hiss();
     Snd.tone(784);
     Snd.tone(1047, 0.09);
-    if (S.jets < 3 && round.jets[P.i]) tell('Got it! Now the next big flames', 3);
+    if (S.jets < 4 && P.left) tell(P.left == 1 ? 'Got it! One more' : 'Got it! Now the next flames', 3);
     hintT = -3;
   }
   // say what to do, until the player has done it a few times

@@ -21,7 +21,8 @@ static float mow_[FN],smol_[FN],flr_[FN],wetHold=1;static int knocked=0;static s
 static uint8_t ft_[FN];static float fm[FN],fm0[FN],fw_[FN],fT[FN],fq[FN],fqin[FN],fcv[FN],fage[FN],fret[FN];static bool fb[FN];
 static float windX=0,windZ=1,windU=5,gust=1,gustT=0,dry_=1;static double lostHeat=0;
 struct Obj{float fuel,w,T,q,age,qin;bool on;float heat;};          // a tree crown or a piece of a house
-static std::vector<Obj>po,to_;struct Inner{float heat,fuel,q;bool on;float dmg,worst;};static std::vector<Inner>in_;
+static std::vector<Obj>po,to_;struct Inner{float heat,fuel,q;bool on;float dmg,worst;bool led;float rate;}; /* led: the page runs the fire inside (round.jets); rate: how fast the building burns away then */
+static std::vector<Inner>in_;
 struct Ember{V3 p,v;float life,m;};static std::vector<Ember>em;static float eo[400*4];
 struct Src{V3 p;float P,L;};static std::vector<Src>src_;
 static int TX=FX/2,TZ=FZ/2;static float th_[45*72],glow_[45*72],gl2[45*72];static float fclock=0;static int litCells=0,litTrees=0,litPieces=0;static float totalQ=0;
@@ -124,13 +125,13 @@ static void fireStep(float dt){ // dt is in plant seconds
  const float hd=dt*HS;for(size_t bi=0;bi<H.size();bi++){Building&b=H[bi];Inner&n=in_[bi];float any=0,dm=0,tot=0;bool near=n.on;V3 bc={b.x,b.y+b.H*.5f,b.z};if(!near)for(auto&s:src_){V3 d=s.p-bc;if(dot(d,d)<200){near=true;break;}}
    for(int i=b.p0;i<b.p1;i++){Obj&o=po[i];Piece&p=P[i];tot+=p.A;dm+=p.A*(p.cl>=0&&K[p.cl].alive&&K[p.cl].fixed?1-o.fuel:1);if(p.cl<0||!K[p.cl].alive){o.on=false;continue;}if(!near&&o.T<TAIR+3&&!o.on)continue;bool burnable=p.mat==WOOD||p.mat==ROOF;const Cluster&k=K[p.cl];V3 c=pc_(i),N=rot(k.q,p.N);if(N.y<-.5f)N=-1.f*N;float q=flux(c+.3f*N,N,true,i);
      {float nb=0;for(int e:adj[i]){if(!B[e].on)continue;int j=B[e].a==i?B[e].b:B[e].a;if(j>=0&&po[j].on){float up=cl((c.y-pc_(j).y)*.6f,-.7f,1);nb+=15+13*up;}}q+=fminf(nb,38);}if(n.on)q+=34*cl(n.heat,0,1);if(near&&nextG>0)q+=nextDoor(c,(int)bi);o.qin=q;
-     if(!burnable){o.T+=(q*18-(o.T-TAIR))*fminf(1,hd*.01f);if(o.T>380){o.fuel=fmaxf(.30f,o.fuel-hd*.0016f);if((i+(int)(fclock*4))%8==0)weaken(i);}o.w=fmaxf(0,o.w-hd*.002f);continue;}
+     if(!burnable){o.T+=(q*18-(o.T-TAIR))*fminf(1,hd*.01f);if(o.T>380){o.fuel=fmaxf(.30f,o.fuel-hd*.0016f);if((i+(int)(fclock*4))%8==0&&(!n.led||n.worst>.45f))weaken(i);}o.w=fmaxf(0,o.w-hd*.002f);continue;}
      float grab=p.mat==ROOF?.86f:.9f;float net=q*grab-.034f*(o.T-TAIR)-(o.on?0:0)+(o.on?14:0);if(o.w>0&&(o.T>95||o.on)){float e=fminf(o.w,(fmaxf(0,net)+(o.on?45:4))*hd/LV);o.w-=e;net-=e*LV/hd;if(o.on&&o.w>.08f)net-=170;}
      o.T=cl(o.T+net*hd/((p.mat==ROOF?4.6f:4.f)*1.7f+o.w*4.2f),TAIR,820);if(!o.on&&o.T>350&&o.fuel>.05f){o.on=true;o.age=0;}
-     if(o.on){any+=p.A;o.age+=hd;if(o.T<250){o.on=false;o.q=0;continue;}float ramp=cl(o.age/30,.25f,1);o.q=210*p.A*ramp;o.fuel-=hd*ramp/(p.mat==ROOF?215.f:520.f);if((i+(int)(fclock*4))%6==0){weaken(i);K[p.cl].dirty=true;}if(rnd()<dt*.02f*(p.mat==ROOF?2.5f:1))spark(c+.4f*N,.9f,6);if(o.fuel<.05f){o.fuel=0;o.on=false;o.q=0;event(c,0,.8f);drawn(i);}}}
+     if(o.on){any+=p.A;o.age+=hd;if(o.T<250){o.on=false;o.q=0;continue;}float ramp=cl(o.age/30,.25f,1);o.q=210*p.A*ramp;float br=n.led?n.rate:1;o.fuel-=br*hd*ramp/(p.mat==ROOF?215.f:520.f);if((i+(int)(fclock*4))%6==0&&(!n.led||n.worst>.45f)){/* led: it holds until the bar is nearly empty */weaken(i);K[p.cl].dirty=true;}if(rnd()<dt*.02f*(p.mat==ROOF?2.5f:1))spark(c+.4f*N,.9f,6);if(o.fuel<.05f){o.fuel=0;o.on=false;o.q=0;event(c,0,.8f);drawn(i);}}}
    n.dmg=dm/tot;if(!n.on&&n.fuel>0){n.heat+=hd*(any/tot-.03f)*.10f;n.heat=cl(n.heat,0,1);if(n.heat>.35f){n.on=true;n.heat=.6f;}}
-   if(bi<64&&inW[bi]>0){n.heat-=fminf(roomCap*dt,inW[bi]/roomKg);inW[bi]=0;}
-   if(n.on){n.heat=cl(n.heat+hd*.012f*roomGrow*(n.heat>0?1:0),-1,1);if(n.heat<=0){n.on=false;n.heat=-.6f;n.q=0;}else{n.q=5200*n.heat*cl(n.fuel*4,.2f,1)*(b.w*b.d/40);n.fuel-=hd/420*n.heat;if(n.fuel<=0){n.on=false;n.q=0;n.heat=-9;}}}if(n.dmg>n.worst)n.worst=n.dmg;}
+   if(!n.led&&bi<64&&inW[bi]>0){n.heat-=fminf(roomCap*dt,inW[bi]/roomKg);inW[bi]=0;}
+   if(n.on&&n.led)n.q=5200*n.heat*(b.w*b.d/40);else if(n.on){n.heat=cl(n.heat+hd*.012f*roomGrow*(n.heat>0?1:0),-1,1);if(n.heat<=0){n.on=false;n.heat=-.6f;n.q=0;}else{n.q=5200*n.heat*cl(n.fuel*4,.2f,1)*(b.w*b.d/40);n.fuel-=hd/420*n.heat;if(n.fuel<=0){n.on=false;n.q=0;n.heat=-9;}}}if(n.dmg>n.worst)n.worst=n.dmg;}
  // 6. gas tanks: hot steel lets go
  for(size_t t=0;t<R_.size();t++){Prop&r=R_[t];if(r.kind!=5||!r.alive)continue;Obj&o=to_[t];float q=flux(r.pos,{0,0,0},false,0)+3.2f*nextDoor(r.pos,-1);float net=q-.02f*(o.T-TAIR);if(o.w>0&&o.T>60){o.w-=dt*.05f;net=-20;}o.T=cl(o.T+net*dt/14,TAIR,700);if(o.T>330){V3 p=r.pos;b3DestroyBody(r.id);r.alive=false;boom(p.x,p.y,p.z,7.5f,13);ignite(p.x,p.z,6,1);for(size_t u=0;u<R_.size();u++)if(R_[u].kind==0&&len(R_[u].pos-p)<7){to_[u].T=320;to_[u].w=0;}for(size_t i=0;i<P.size();i++)if(P[i].cl>=0&&len(pc_(i)-p)<6.5f&&(P[i].mat==WOOD||P[i].mat==ROOF)){po[i].T=500;po[i].w=0;}for(int e=0;e<40;e++)spark(p+V3{0,1,0},1,14);}}
  // 7. light on the surroundings
@@ -149,7 +150,7 @@ static float fo[900*8];static int nfo=0;
 X int flames(){nfo=0;auto put=[&](V3 p,float L,float W,float ph,float q,int k){if(nfo<900&&L>.2f){float*o=fo+8*nfo++;o[0]=p.x;o[1]=p.y;o[2]=p.z;o[3]=L;o[4]=W;o[5]=ph;o[6]=q;o[7]=k;}};
  for(int k=0;k<TZ;k++)for(int i=0;i<TX;i++){float L=th_[k*TX+i];if(L<.22f)continue;uint32_t r=(k*7919+i*104729)*2654435761u;float a=(r>>8&255)/255.f,b=(r>>16&255)/255.f;float x=(i+.2f+.6f*a)*1.3333f,z=(k+.2f+.6f*b)*1.3333f;put({x,bilin(bed,x,z)-.05f,z},L*(.75f+.5f*b),1.5f+L*.34f,a,1,0);}
  for(size_t t=0;t<R_.size();t++)if(to_[t].on&&R_[t].alive){float s=R_[t].s,L=flameL(to_[t].q,1.6f*s)+1.2f*s;float a=t*.37f;put(R_[t].pos+V3{0,-1.3f*s,0},L+1.6f*s,2.6f*s,a-floorf(a),1,1);put(R_[t].pos+V3{.5f*s,-.2f*s,.25f*s},L*.7f,1.8f*s,a*1.7f-floorf(a*1.7f),1,1);}
- for(size_t i=0;i<P.size();i++)if(po[i].on&&P[i].cl>=0&&K[P[i].cl].alive){V3 c=pc_(i),N=rot(K[P[i].cl].q,P[i].N);if(N.y<0)N=-1.f*N;float a=i*.618f;float g=cl(po[i].age/40,.25f,1);float L=(P[i].mat==ROOF?5.4f:3.6f)*g*(.7f+.6f*(a*3-floorf(a*3)));if(P[i].mat!=ROOF&&K[P[i].cl].fixed&&N.z<-.5f)continue;put(c+.25f*N+V3{0,-.35f*P[i].ext.y,0},L+.6f*P[i].ext.y,1.5f*g+.4f*P[i].hu,a-floorf(a),1,2);}
+ for(size_t i=0;i<P.size();i++)if(po[i].on&&P[i].cl>=0&&K[P[i].cl].alive){V3 c=pc_(i),N=rot(K[P[i].cl].q,P[i].N);if(N.y<0)N=-1.f*N;float a=i*.618f;float g=cl(po[i].age/40,.25f,1);float L=(in_[P[i].bl].led?.38f:1)*(P[i].mat==ROOF?5.4f:3.6f)*g*(.7f+.6f*(a*3-floorf(a*3)));if(P[i].mat!=ROOF&&K[P[i].cl].fixed&&N.z<-.5f)continue;put(c+.25f*N+V3{0,-.35f*P[i].ext.y,0},L+.6f*P[i].ext.y,1.5f*g+.4f*P[i].hu,a-floorf(a),1,2);}
  for(size_t b=0;b<H.size();b++)if(in_[b].on){float r=0,t=0;for(int i=H[b].p0;i<H[b].p1;i++)if(P[i].mat==ROOF){t+=1;if(P[i].cl<0||!K[P[i].cl].alive||!K[P[i].cl].fixed)r+=1;}float op=t>0?r/t:1; /* through a whole roof and the windows: round.jets */if(op>.1f){float L=flameL(in_[b].q,3)*(.55f+.6f*op)+1.5f;for(int q=0;q<6;q++){float a=b*.31f+q*.37f;put({H[b].x+(q-2.5f)*H[b].w*.15f,H[b].y+(r<t*.5f?H[b].H*.9f:.3f),H[b].z+((q&1)-.3f)*H[b].d*.2f},L*(.8f+.16f*((q*5)%4)),3.2f,a-floorf(a),1,2);}}}
  static std::vector<int>ix;ix.resize(nfo);for(int i=0;i<nfo;i++)ix[i]=i;std::sort(ix.begin(),ix.end(),[&](int a,int b){return fo[a*8+2]<fo[b*8+2];});static float t2[900*8];for(int i=0;i<nfo;i++)memcpy(t2+i*8,fo+ix[i]*8,32);memcpy(fo,t2,nfo*32);return nfo;}
 X float*flameData(){return fo;}
@@ -180,5 +181,11 @@ X int exposed(){memset(seen_,0,sizeof seen_);static int st[FN];int n=0;auto can=
  int mask=0;for(size_t b=0;b<H.size()&&b<31;b++){float hw=H[b].w*.5f+3.1f,hd=H[b].d*.5f+3.1f,cs=cosf(H[b].yaw),sn=sinf(H[b].yaw);int R=(int)((hw+hd)/FD)+1,ci=H[b].x/FD,ck=H[b].z/FD;for(int k=-R;k<=R&&!(mask>>b&1);k++)for(int i=-R;i<=R;i++){int I=ci+i,K=ck+k;if(I<0||K<0||I>=FX||K>=FZ||!seen_[K*FX+I])continue;float dx=(I+.5f)*FD-H[b].x,dz=(K+.5f)*FD-H[b].z,p=dx*cs-dz*sn,q=dx*sn+dz*cs;float ex=fmaxf(0,fabsf(p)-H[b].w*.5f),ez=fmaxf(0,fabsf(q)-H[b].d*.5f);if(ex*ex+ez*ez<3.1f*3.1f){mask|=1<<b;break;}}}return mask;}
 
 // a building that is already burning when the call comes in: rooms alight, and the fire coming out through part of the walls and roof
+// the page runs the fire inside building b: how hot it is (0 to 1) and how fast it burns away. Returns the kg of water that hit it since the last call
+X float lead(int b,float heat,float rate){if(b<0||b>=(int)in_.size())return 0;Inner&n=in_[b];n.led=true;n.heat=heat;n.rate=rate;float w=b<64?inW[b]:0;if(b<64)inW[b]=0;return w;}
+// put out the walls and the roof of building b within r of a point, and leave them wet
+X void outAt(int b,float x,float y,float z,float r,float wet){for(int i=H[b].p0;i<H[b].p1;i++)if(P[i].cl>=0&&len(pc_(i)-V3{x,y,z})<r){Obj&o=po[i];o.on=false;o.q=0;o.T=fminf(o.T,90);o.w=fmaxf(o.w,wet);}}
+// all of the fire inside building b is out
+X void outHouse(int b){Inner&n=in_[b];n.led=n.on=false;n.heat=-.6f;n.q=0;outAt(b,H[b].x,H[b].y,H[b].z,99,.9f);}
 X void lightHouse(int b,float amount){if(b<0||b>=(int)H.size())return;Inner&n=in_[b];n.on=true;n.heat=cl(amount,.2f,1);int k=0;for(int i=H[b].p0;i<H[b].p1;i++)if(P[i].mat==WOOD||P[i].mat==ROOF){if((k++%7)<(int)(amount*3.5f)){po[i].T=520;po[i].w=0;po[i].on=true;po[i].age=8;}}}
 X int propAlive(int t){return t<(int)R_.size()&&R_[t].alive;}

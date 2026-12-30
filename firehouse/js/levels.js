@@ -1230,7 +1230,7 @@ self.buildCall = (E, C) => {
 // at = where the hand points, in % of the picture. hold = it holds there, with the circle on the target
 // line = the hand draws from here to there, and arrows show the wind blowing towards it
 // v: raise it when the pages change so much that everybody should see them again
-const INTRO_V = { 0: 2, 2: 2 };
+const INTRO_V = { 0: 2, 2: 3 };
 const INTRO = {
   0: [
     { pic: 'dig', t: 'Dig a fire line', say: 'Wind blows the fire at the house. Draw a line in front of it. Your crew digs up the grass!', line: [4, 60, 53] },
@@ -1238,7 +1238,7 @@ const INTRO = {
   ],
   2: [
     { pic: 'people', t: 'People first!', say: 'Tap the house. Your crew runs in and gets everybody out.', at: [50, 38] },
-    { pic: 'jets', t: 'Shoot the big flames', say: 'Fire shoots out of the windows. Hold your circle on the biggest flames until they go out. Then the next ones!', at: [50, 38], hold: 1 },
+    { pic: 'jets', t: 'Shoot the big flames', say: 'Hold your circle on the flames until they go out. Then the next ones. When they are all out, the house is saved!', at: [50, 38], hold: 1 },
     { pic: 'bars', t: 'Watch the bars', say: 'Green is the house. Orange is the fire. Empty the orange one!' },
   ],
   // shown the first time a truck goes to a burning building

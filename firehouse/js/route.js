@@ -130,3 +130,80 @@ function route(R, x0, z0, x1, z1, car) {
   return out;
 }
 self.route = route;
+
+// ---------- the shape of a building, and where a stream of water meets it ----------
+// The same sizes as in dev/engine/engine.cpp: wall height by type, then the roof on top.
+const WALL_H = [2.9, 5.2, 3.5, 8.6, 3.6, 2.3],
+  roofRise = (b) => (b[0] == 2 ? 0 : b[0] == 3 ? 3.6 : b[0] == 4 ? 2.6 : b[0] == 5 ? 1.2 : 0.36 * b[4]),
+  // map to house: p runs along its front, q from back to front
+  toLocal = (b, x, z) => {
+    const c = Math.cos(b[5]),
+      s = Math.sin(b[5]),
+      X = x - b[1],
+      Z = z - b[2];
+    return [X * c - Z * s, X * s + Z * c];
+  },
+  toWorld = (b, p, q) => {
+    const c = Math.cos(b[5]),
+      s = Math.sin(b[5]);
+    return [b[1] + p * c + q * s, b[2] - p * s + q * c];
+  },
+  roofAt = (b, p, q) => {
+    const k = b[0] == 3 ? Math.max(Math.abs(p) / (b[3] / 2), Math.abs(q) / (b[4] / 2)) : Math.abs(q) / (b[4] / 2);
+    return WALL_H[b[0]] + (b[0] == 2 ? 0.2 : roofRise(b) * Math.max(0, 1 - k));
+  };
+// which building is this point inside? -1 for none
+function houseAt(R, x, y, z) {
+  const B = R.L.b;
+  for (let i = 0; i < B.length; i++) {
+    const b = B[i];
+    if (R.state[i] == 3 || Math.abs(x - b[1]) + Math.abs(z - b[2]) > b[3] + b[4]) continue;
+    const [p, q] = toLocal(b, x, z);
+    if (Math.abs(p) <= b[3] / 2 && Math.abs(q) <= b[4] / 2 && y < R.E.groundAt(b[1], b[2]) + roofAt(b, p, q)) return i;
+  }
+  return -1;
+}
+// something that moved from a to c ended up in building i: the exact spot on its skin, and which way that skin faces
+function skin(R, i, a, c) {
+  let u = a,
+    v = c;
+  for (let k = 0; k < 6; k++) {
+    const m = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2];
+    houseAt(R, ...m) == i ? (v = m) : (u = m);
+  }
+  const b = R.L.b[i],
+    [p, q] = toLocal(b, u[0], u[2]),
+    w = b[3] / 2,
+    d = b[4] / 2,
+    r = roofRise(b);
+  let n;
+  if (Math.abs(p) > w) n = [Math.sign(p), 0, 0];
+  else if (Math.abs(q) > d) n = [0, 0, Math.sign(q)];
+  else if (!r) n = [0, 1, 0];
+  else if (b[0] == 3 && Math.abs(p) / w > Math.abs(q) / d) n = [r * Math.sign(p), w, 0];
+  else n = [0, d, r * Math.sign(q)];
+  const l = Math.hypot(...n),
+    o = toWorld([0, 0, 0, 0, 0, b[5]], n[0] / l, n[2] / l);
+  return { x: v[0], y: v[1], z: v[2], n: [o[0], n[1] / l, o[1]], i };
+}
+// a stream thrown from (x0,y0,z0) at (x,y,z): the first building it comes down on, or the spot itself.
+// Water only meets walls and roofs on its way down, as in the engine
+function streamHit(R, x0, y0, z0, x, y, z) {
+  const d = Math.hypot(x - x0, z - z0),
+    T = 0.34 + d * 0.026,
+    g = 24, // as in the engine
+    vy = (y - y0) / T + 0.5 * g * T;
+  let a = null;
+  for (let k = 1; k <= 30; k++) {
+    const f = (k / 26) * T;
+    if (vy - g * f > 0) continue;
+    const s = f / T,
+      c = [x0 + (x - x0) * s, y0 + vy * f - 0.5 * g * f * f, z0 + (z - z0) * s];
+    if (a) {
+      const i = houseAt(R, ...c);
+      if (i >= 0) return houseAt(R, ...a) == i ? { x: a[0], y: a[1], z: a[2], n: [0, 1, 0], i } : skin(R, i, a, c);
+    }
+    a = c;
+  }
+  return { x, y, z, n: [0, 1, 0], i: -1 };
+}

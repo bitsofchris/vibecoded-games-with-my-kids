@@ -99,8 +99,11 @@ self.Round = class {
       const town = L.city || C.kind == 'house';
       E.townFire(town ? 6.2 : 12.9, town ? C.heat || 38 + H0 * (self.HT_ ?? 1.6) : C.town ? 30 : 0);
       E.roofEmbers(self.RG_ ? self.RG_(H0) : L.city ? 1 + H0 * 0.14 : H0 < 2 ? 1 : 1.4 + H0 * 0.24);
-      if (town) E.rooms(150 * Math.sqrt(this.wk), (0.043 - H0 * (self.CP_ ?? 0.0013)) * (lv('foam') ? 1.45 : 1), 0.32);
-      else E.rooms(110, 0.14, 1);
+      this.rooms = town ? [150 * Math.sqrt(this.wk), (0.043 - H0 * (self.CP_ ?? 0.0013)) * (lv('foam') ? 1.45 : 1), 0.32] : [110, 0.14, 1];
+      E.rooms(...this.rooms);
+      this.hearts = L.b.map(() => null); // for each building that burns inside: the glowing spot
+      this.into = -1;
+      this.intoWas = false;
     }
     this.saws = !!lv('saw');
     this.ringed = L.b.map(() => false);
@@ -493,19 +496,100 @@ self.Round = class {
   // water thrown by hand: more jets for stronger water, so that you can see it
   handJet(u, y, x, h, z, dt, d) {
     const M = this.me,
-      n = Math.min(4, Math.ceil(M.mul));
+      n = Math.min(4, Math.ceil(M.mul)),
+      y0 = this.E.groundAt(u.x, u.z) + y,
+      D = Math.hypot(x - u.x, z - u.z);
+    u.land = streamHit(this, u.x, y0, u.z, x, h, z);
+    u.landT = this.t;
+    // the air slows the drops: throw a little further, so that they come down where the player points
+    const over = 1 / (1 - 0.18 * (0.34 + D * 0.028)),
+      ax = u.x + (x - u.x) * over,
+      az = u.z + (z - u.z) * over;
     for (let i = 0; i < n; i++)
       this.E.jet(
         u.x,
-        this.E.groundAt(u.x, u.z) + y,
+        y0,
         u.z,
-        x,
+        ax,
         h,
-        z,
+        az,
         ((u.flow * M.mul) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
         dt,
         M.spread + d * 0.03,
       );
+  }
+  // ---------- a fire inside a building ----------
+  // Water on any wall or roof keeps that part from burning and slowly cools the rooms. Through the glowing spot, a window
+  // or the top of the roof, it works harder and is not held back. After a while the fire shows somewhere else.
+  spotsOf(i) {
+    const b = this.L.b[i],
+      g = this.E.groundAt(b[1], b[2]),
+      w = b[3] / 2,
+      d = b[4] / 2,
+      o = [],
+      add = (p, y, q, n, win) => {
+        const [x, z] = toWorld(b, p, q),
+          m = toWorld([0, 0, 0, 0, 0, b[5]], n[0], n[2]);
+        o.push({ x, y: g + y, z, n: [m[0], n[1], m[1]], win });
+      };
+    for (let y = 1.55; y < WALL_H[b[0]] - 0.4; y += 2.75) for (let p = 2.35; p < w - 0.5; p += 2.35) for (const s of [-1, 1]) add(p * s, y, d, [0, 0, 1], true);
+    if (!o.length) add(0, 1.2, d, [0, 0, 1], true);
+    for (const s of [-0.45, 0.45]) add(s * w * (b[0] == 3 ? 0 : 1), roofAt(b, b[0] == 3 ? 0 : s * w, 0), 0, [0, 1, 0], false);
+    return o;
+  }
+  // can this unit's water get to that spot from where it stands?
+  canHit(u, s) {
+    const h = streamHit(this, u.x, this.E.groundAt(u.x, u.z) + (u.kind == 'truck' ? 2.9 : 1.5), u.z, s.x, s.y, s.z);
+    return Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z) < 1;
+  }
+  heartTick(dt) {
+    let into = -1;
+    this.L.b.forEach((b, i) => {
+      let H = this.hearts[i];
+      if (this.state[i] != 2 || this.E.houseLit(b[6]) != 2) {
+        this.hearts[i] = null;
+        return;
+      }
+      const by = this.ground.find((u) => u.finger && u.landT == this.t0 && u.land.i == i),
+        s = this.me.shot,
+        near = (q) => Math.hypot(q.x - H.x, q.y - H.y, q.z - H.z) < 2;
+      if (H && ((by && near(by.land)) || (s && near(s)))) {
+        into = i;
+        H.left -= dt;
+        H.miss = 0;
+      }
+      if (H && H.left > 0 && (H.look -= dt) > 0) return;
+      let u = by,
+        bd = 26;
+      if (!u)
+        for (const o of this.ground) {
+          const d = Math.hypot(o.x - b[1], o.z - b[2]);
+          if (o.flow && o.st == 'ok' && d < bd) (bd = d), (u = o);
+        }
+      if (H && H.left > 0) {
+        H.look = 0.5;
+        if (into == i || !u || this.canHit(u, H) || ++H.miss < 3) return;
+      }
+      const all = this.spotsOf(i),
+        n = H ? H.no + 1 : i + (this.C.seed || 0),
+        same = (q) => H && Math.hypot(q.x - H.x, q.y - H.y, q.z - H.z) < 0.5;
+      let to = null;
+      for (const win of [true, false]) {
+        const c = all.filter((q) => q.win == win && !same(q) && (!u || this.canHit(u, q)));
+        if (c.length) {
+          to = c[n % c.length];
+          break;
+        }
+      }
+      if (!to && H) return void (H.left = 3);
+      this.hearts[i] = { ...(to || all[0]), left: 3.2, look: 0.5, miss: 0, no: n };
+    });
+    this.into = into;
+    if (into >= 0 != this.intoWas) {
+      this.intoWas = into >= 0;
+      const [kg, cap, grow] = this.rooms;
+      this.intoWas ? this.E.rooms(kg / 1.5, cap * 3, grow) : this.E.rooms(kg, cap, grow);
+    }
   }
   // the water blast: half a second of everything at one spot, thrown from the nearest hose
   blast(x, y, z) {
@@ -1906,6 +1990,7 @@ self.Round = class {
       return ev;
     }
     this.t += dt;
+    this.t0 = this.t;
     if (this.lit && !this.said1) {
       this.said1 = true;
       if (!this.prep0) ev.push({ k: 'go' });
@@ -2112,6 +2197,7 @@ self.Round = class {
       if (q.s > q.len + 50) h.run = null;
     }
     this.blastTick(dt);
+    this.heartTick(dt);
     E.step(dt);
     L.b.forEach((b, i) => {
       const s = E.damage(b[6]) > 0.55 ? 3 : E.houseLit(b[6]);

@@ -575,9 +575,9 @@ function setup(flameImg, smokeImg) {
     new T3.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uF: { value: dataTex(smokeImg, true) } },
+      uniforms: { uF: { value: dataTex(smokeImg, true) }, uThin: { value: 1 } }, // uThin: how much of the smoke is drawn; less while the player sprays
       vertexShader: `attribute vec4 aA,aB,aC;varying vec2 u;varying vec4 k;varying float al;void main(){vec4 p=viewMatrix*vec4(aA.xyz,1.);float c=cos(aB.x),s=sin(aB.x);vec2 o=(position.xy-vec2(0.,.5))*aA.w;p.xy+=vec2(o.x*c-o.y*s,o.x*s+o.y*c);u=vec2((aB.y+position.x+.5)*.25,1.-position.y);k=aC;al=aB.z;gl_Position=projectionMatrix*p;}`,
-      fragmentShader: `uniform sampler2D uF;varying vec2 u;varying vec4 k;varying float al;void main(){vec3 s=texture2D(uF,u).rgb;float a=s.g*al;if(a<.004)discard;vec3 c=k.rgb*(.38+.95*s.r)+vec3(1.,.34,.06)*k.a*(1.-s.r*.55);gl_FragColor=vec4(c,a);
+      fragmentShader: `uniform sampler2D uF;uniform float uThin;varying vec2 u;varying vec4 k;varying float al;void main(){vec3 s=texture2D(uF,u).rgb;float a=s.g*al*uThin;if(a<.004)discard;vec3 c=k.rgb*(.38+.95*s.r)+vec3(1.,.34,.06)*k.a*(1.-s.r*.55);gl_FragColor=vec4(c,a);
  #include <colorspace_fragment>
  }`,
     }),

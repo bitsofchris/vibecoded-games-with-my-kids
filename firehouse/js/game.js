@@ -1013,7 +1013,6 @@ const PC = {
   dozer: '255,214,60',
   heli: '90,190,255',
   plane: '255,80,60',
-  spray: '90,190,255',
 };
 function drawPlans() {
   const c = planC,
@@ -1038,12 +1037,6 @@ function drawPlans() {
             ends: !isRing(j.p),
             gap: u.kind == 'dozer' && u,
           });
-      }
-      if (u.finger && (u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim))) {
-        const A = u.aim || u.jobs[0].aim,
-          d = Math.hypot(A[0] - u.x, A[2] - u.z),
-          k = Math.min(1, round.handReach(u) / Math.max(0.1, d));
-        add(PC.spray, [[u.x + (A[0] - u.x) * k, u.z + (A[2] - u.z) * k]], round.me.spread + 0.6 + Math.min(d, round.handReach(u)) * 0.02, { hot: 1, clear: 1 });
       }
       // whose job is what: an outline in the unit's own colour round the home or the spot it was given
       if (u.post) {
@@ -1191,7 +1184,7 @@ function drawPlans() {
       if (l.p.length == 1) c.lineTo(l.p[0][0] * Z + 0.01, l.p[0][1] * Z);
       c.stroke();
     };
-    const a = l.clear ? 0.05 : l.dim ? 0.18 : l.hot ? 0.62 : 0.42; // the ring round your own water stays clear, so you see what gets wet
+    const a = l.dim ? 0.18 : l.hot ? 0.62 : 0.42;
     if (l.ring) {
       c.fillStyle = `rgba(${l.col},.13)`;
       c.beginPath();
@@ -1262,20 +1255,125 @@ const SPRAY = () => {
   return !!u && !u.cool && u.flow > 0 && !DRAW();
 };
 const HOLD_T = 0.24;
-// a finger covers what it points at. S.aim says what to do about it: a zoom bubble (nothing saved), 'above' (the water lands above the finger) or 'plain'
-const LIFT = 62,
-  held = (f) => (f.touch && S.aim == 'above' && SPRAY() && (f.spray || f.moved || f.t >= HOLD_T) ? [f[0], f[1] - LIFT] : f);
+// a finger covers what it points at. S.aim says what to do about it; the player chooses in the settings
+const AIMS = {
+    above: ['Above my finger', 'The water lands just above your fingertip'],
+    zoom: ['Zoom bubble', 'A close-up pops up next to your finger'],
+    plain: ['Under my finger', 'The water lands right where you touch'],
+  },
+  aiming = () => (AIMS[S.aim] ? S.aim : 'above'),
+  LIFT = 62,
+  held = (f) => (f.touch && aiming() == 'above' && SPRAY() && (f.spray || f.moved || f.t >= HOLD_T) ? [f[0], f[1] - LIFT] : f);
 // the spot your water lands on, and how wet the ground is there: 0 dry, 1 soaked all over
 const landing = () => {
   const u = round.ground.find((o) => o.finger),
     a = u && (u.aim || (u.jobs && u.jobs[0] && u.jobs[0].aim));
   if (!a) return null;
+  if (u.land && round.t - u.landT < 0.3) return u.land;
   const k = Math.min(1, round.handReach(u) / Math.max(0.1, Math.hypot(a[0] - u.x, a[2] - u.z))),
     x = u.x + (a[0] - u.x) * k,
     z = u.z + (a[2] - u.z) * k;
-  return [x, k < 1 ? E.groundAt(x, z) : a[1], z];
+  return { x, y: k < 1 ? E.groundAt(x, z) : a[1], z, n: [0, 1, 0], i: -1 };
 };
-function soaked(x, z) {
+// what the water is aimed at: the exact spot on a wall, a roof or the ground under a point on the screen
+function aimSpray(e) {
+  // close to a glowing spot is good enough
+  for (const [i, h] of round.hearts.entries()) {
+    if (!h) continue;
+    const [x, y] = proj(h.x, h.y, h.z);
+    if (Math.hypot(x - e[0], y - e[1]) < 19) return [h.x, h.y, h.z, L.b[i][6]];
+  }
+  rc.setFromCamera(new T3.Vector2((e[0] / cw) * 2 - 1, 1 - (e[1] / ch) * 2), cam);
+  const o = rc.ray.origin,
+    d = rc.ray.direction;
+  let t = (14 - o.y) / d.y,
+    a = null;
+  for (let i = 0; i < 400; i++, t += 0.25) {
+    const c = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t];
+    if (c[1] < -6) return null;
+    const h = houseAt(round, ...c);
+    if (h >= 0) {
+      const s = a ? skin(round, h, a, c) : { x: c[0], y: c[1], z: c[2] };
+      return [s.x, s.y, s.z, L.b[h][6]];
+    }
+    const off = c[0] < 0 || c[2] < 0 || c[0] > WX || c[2] > WZ;
+    if (c[1] <= (off ? 0 : E.groundAt(c[0], c[2]))) return c;
+    a = c;
+  }
+  return null;
+}
+// the ring that shows where your water lands: it lies flat on the ground, a wall or a roof, and nothing covers it
+let sight = null;
+const UP = new T3.Vector3(0, 1, 0),
+  NV = new T3.Vector3();
+function sightTick(dt) {
+  if (!sight) {
+    sight = new T3.Group();
+    sight.add(flatRing(0.74, 1, '#0d2340', 0.75), flatRing(0.8, 0.94, '#ffffff', 1), flatRing(0, 0.17, '#0d2340', 0.75), flatRing(0, 0.11, '#ffffff', 1));
+    sight.children.forEach((m, i) => (m.renderOrder = 11 + i));
+    scene.add(sight);
+    sight.hearts = [0, 1, 2, 3].map(() => {
+      const g = new T3.Group();
+      g.add(flatRing(0, 0.8, '#ff5a10', 0.9), flatRing(0, 0.45, '#ffc43a', 0.9), flatRing(0.78, 1, '#fff07a', 1));
+      scene.add(g);
+      return g;
+    });
+  }
+  const m1 = proj(30, 2, 48),
+    m2 = proj(31, 2, 48),
+    px = 1 / Math.max(1, m2[0] - m1[0]), // metres in one pixel: on a small screen the marks are drawn larger
+    p = mode == 'play' && round.lit && finger && finger.spray && landing(),
+    lay = (g, q, s) => {
+      g.quaternion.setFromUnitVectors(UP, NV.set(...q.n));
+      g.position.set(q.x + q.n[0] * 0.15, q.y + q.n[1] * 0.15, q.z + q.n[2] * 0.15);
+      g.scale.setScalar(s);
+    };
+  sight.visible = !!p;
+  const thin = smoke.material.uniforms.uThin,
+    burns = round.hearts.some((h) => h); // a house on fire must stay in sight
+  thin.value += ((p ? 0.22 : burns ? 0.36 : 1) - thin.value) * Math.min(1, dt * 5);
+  if (p) {
+    lay(sight, p, p.i >= 0 ? Math.max(18 * px, Math.min(1.7, round.me.spread)) : round.me.spread + 0.6);
+    const c = p.i >= 0 && round.into == p.i ? '#5fe08a' : p.i >= 0 ? '#ffffff' : '#bfe6ff';
+    sight.children[1].material.color.set(c);
+    sight.children[3].material.color.set(c);
+  }
+  let k = 0;
+  const f = NV.set(0, 0, 1).applyQuaternion(cam.quaternion),
+    face = [f.x, f.y, f.z]; // the glowing spots always face the player
+  round.hearts.forEach((h, i) => {
+    if (!h || mode != 'play' || k > 3) return;
+    const g = sight.hearts[k++],
+      on = round.into == i;
+    g.visible = true;
+    lay(g, { ...h, n: face }, Math.max(1.05, 13 * px) * (1 + 0.14 * Math.sin(time * (on ? 16 : 6))));
+    g.children[0].material.opacity = g.children[1].material.opacity = on ? 0.35 : 0.8 + 0.2 * Math.sin(time * 6);
+    if (Math.random() < dt * 9) puff(h.x + h.n[0] * 0.5, h.y, h.z + h.n[2] * 0.5, 0.5, 1.5, 1, on ? 0.6 : 0.45, on ? [0.9, 0.93, 0.96] : [0.22, 0.2, 0.19], on ? 0 : 1.1, 4);
+    if (!on && Math.random() < dt * 14) chips3(h.x, h.y, h.z, 1, [1, 0.6, 0.15], 3, 0.22);
+  });
+  for (; k < 4; k++) sight.hearts[k].visible = false;
+  // say how a house fire is fought, until the player has done it a few times
+  const at = p && p.i >= 0 && round.hearts[p.i];
+  if (at && round.into == p.i) {
+    if ((intoT += dt) > 0.4 && !at.said) {
+      at.said = true;
+      pop('Right in!', at.x, at.y + 2.5, at.z, 1);
+      Snd.hiss();
+      Snd.tone(660);
+      if ((S.into || 0) < 9) S.into = (S.into || 0) + 1;
+    }
+  } else {
+    intoT = 0;
+    if (at && (offT += dt) > 0.7 && (S.into || 0) < 9) {
+      offT = -6;
+      tell(at.win ? 'The fire is inside. Aim for the glowing window!' : 'The fire is inside. Aim for the glowing spot on the roof!', 4);
+    }
+  }
+}
+let intoT = 0,
+  offT = 0;
+function soaked(x, z, i) {
+  if (i >= 0) return [Math.min(1, E.dbg(2, L.b[i][6]) * 1.3), round.state[i] ? 1 : 0]; // a building: how wet its walls are, and whether it burns
   const R = round.me.spread;
   let n = 0,
     w = 0,
@@ -1294,10 +1392,10 @@ function soaked(x, z) {
 let bubP = null,
   bubQ = 0;
 function bubbleTick(dt) {
-  const on = mode == 'play' && finger && finger.spray && finger.touch && !S.aim,
+  const on = mode == 'play' && finger && finger.spray && finger.touch && aiming() == 'zoom',
     p = on && landing();
   if (p) {
-    bubP = p;
+    bubP = [p.x, p.y, p.z];
     BUB.r = Math.max(66, Math.min(112, Math.min(cw, ch) * 0.185));
     const r = BUB.r + 8,
       up = finger[1] - r - 58;
@@ -1316,7 +1414,7 @@ function bubbleTick(dt) {
     BUB.y += (y - BUB.y) * f;
     if ((bubQ -= dt) <= 0) {
       bubQ = 0.1;
-      const [w, h] = soaked(p[0], p[2]);
+      const [w, h] = soaked(p.x, p.z, p.i);
       BUB.wetTo = w;
       BUB.hot = h > 0 ? 1 : 0;
     }
@@ -1400,7 +1498,7 @@ function use(dt) {
   finger.t = (finger.t || 0) + dt;
   // the first moment of a hold: if the chosen unit cannot help there (a helicopter, an empty tank, too far), the best hose takes over
   if (r.lit && !finger.spray && !finger.moved && !adj && !group && finger.t >= HOLD_T) {
-    const g = aimAt(held(finger)),
+    const g = aimSpray(held(finger)),
       h = g && bestHose(g[0], g[2]);
     if (h && h != u) {
       pick(h.id);
@@ -1409,7 +1507,7 @@ function use(dt) {
     }
   }
   if (!adj && !DRAW() && !u.cool && !finger.moved && finger.t < HOLD_T) return; // a short tap gives an assignment; only holding or dragging takes over the hose
-  const g = aimAt(adj ? finger : held(finger), DRAW() || !!adj);
+  const g = !adj && SPRAY() ? aimSpray(held(finger)) : aimAt(finger, DRAW() || !!adj);
   if (!g) return;
   let q = clampQ(g);
   if (adj) {
@@ -1758,7 +1856,7 @@ function folkHud() {
     const [x, y] = proj(b[1], E.groundAt(b[1], b[2]) + 0.4, b[2] + b[4] / 2 + 0.6),
       [f, h] = round.vital(i),
       u = e.querySelectorAll('u');
-    e.style.transform = `translate(${x - 26}px,${y - 10}px)`;
+    e.style.transform = `translate(${x - 26}px,${y + 5}px)`; // below the front wall, so that its windows stay in sight
     u[0].style.transform = `scaleX(${h})`;
     u[0].style.background = h > 0.6 ? '#5fc14a' : h > 0.3 ? '#ffb81c' : '#ff3b1f';
     const o = (e.f = (e.f ?? f) + (f - (e.f ?? f)) * 0.08);
@@ -2169,6 +2267,17 @@ function sheet(i, room) {
   $('sheet').dataset.i = i;
   $('sheet').dataset.room = room ? 1 : '';
 }
+// settings: how to aim with a finger
+function settings() {
+  $('sheet').innerHTML =
+    `<div role="dialog" aria-label="Settings"><h2>Where does the water go?</h2><div class="list aims">` +
+    Object.entries(AIMS)
+      .map(([k, a]) => `<button data-aim="${k}" class="can" aria-pressed="${aiming() == k}">${star(aiming() == k)}<span><b>${a[0]}</b></span><p>${a[1]}</p></button>`)
+      .join('') +
+    `</div><button class="sell" data-close="1">Done</button></div>`;
+  $('sheet').hidden = false;
+}
+$('opts').onclick = settings;
 const no_ = () => Snd.tone(180),
   pay = (n) => {
     if (n === undefined || S.money < n) {
@@ -2196,6 +2305,13 @@ $('sheet').onclick = (e) => {
   const D = b.dataset;
   if (D.close) {
     $('sheet').hidden = true;
+    return;
+  }
+  if (D.aim) {
+    S.aim = D.aim;
+    save();
+    Snd.tone(560);
+    settings();
     return;
   }
   if (D.go) {
@@ -2657,6 +2773,7 @@ function tick(dt) {
   vehicles(dt);
   const mine = hose(dt);
   bubbleTick(dt);
+  sightTick(dt);
   shake = Math.max(0, shake - dt);
   sync(false);
   hud();

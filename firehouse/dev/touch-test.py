@@ -97,7 +97,7 @@ with sync_playwright() as p:
             J("localStorage.clear();localStorage.setItem('"+key+"',"+json.dumps(json.dumps(save))+")");pg.reload();pg.wait_for_function('window.game',timeout=60000);print('save from',name,st(),'chapters open',J('game.S.skip'))
     if on('7'):
         # dispatch: a limit, a swap when it is full, the same choice offered again; then my own hose and the water blast
-        J("game.S.crews=['crew','crew','jumpers'];game.S.skip=5;game.S.bays=[{t:'brush',l:2},{t:'engine',l:2},{t:'heli',l:2},{t:'tender',l:1}];game.S.me={power:2,blast:2};game.station()")
+        J("game.S.crews=['crew','crew','jumpers'];game.S.skip=5;game.S.bays=[{t:'brush',l:2},{t:'engine',l:2},{t:'heli',l:2},{t:'tender',l:1}];game.S.me={power:2,blast:2};game.S.aim='plain';game.station()")
         pick_=lambda:J("[...document.querySelectorAll('#send [aria-pressed=true]')].map(e=>e.dataset.send).sort().join()")
         pg.tap('#calls');pg.locator('[data-c="7"]').scroll_into_view_if_needed();pg.tap('[data-c="7"]');print('places',J("document.querySelectorAll('.slots i').length"),'chosen at first',repr(pick_()))
         for k in ('b1','b3','c1'):pg.tap(f'[data-send={k}]')
@@ -107,9 +107,14 @@ with sync_playwright() as p:
         F=J("(()=>{const t=game.round.targets.filter(t=>t.k==1).sort((a,b)=>a.hd-b.hd)[0];return[...game.proj(t.x,t.y,t.z),t.x,t.z]})()");near=f"game.round.targets.filter(t=>t.k==1&&Math.hypot(t.x-{F[2]},t.z-{F[3]})<4).length";n0=J(near)
         T('touchStart',F[0],F[1]);J('game.step(60)');print('holding:',J("game.round.units.filter(u=>u.finger).map(u=>u.name+' '+game.status(u)).join()"))
         # the zoom bubble, then the other way to aim: the water lands above the finger
-        land="(()=>{const a=landing(),q=game.proj(a[0],a[1],a[2]);return Math.round(q[1])})()";print('zoom bubble open',J('BUB.on==1'),'inside the screen',J('BUB.x-BUB.r>=0&&BUB.x+BUB.r<=innerWidth&&BUB.y-BUB.r>=0'),'rim shows wet',J('BUB.wet>0'));y0=J(land);J("game.S.aim='above'");J('game.step(20)');print('aim above: bubble gone',J('BUB.on==0'),'water moved up by',y0-J(land));J('delete game.S.aim');J('game.step(20)')
+        land="(()=>{const a=landing(),q=game.proj(a.x,a.y,a.z);return Math.round(q[1])})()";y0=J(land);J("game.S.aim='zoom'");J('game.step(20)');print('zoom bubble open',J('BUB.on==1'),'inside the screen',J('BUB.x-BUB.r>=0&&BUB.x+BUB.r<=innerWidth&&BUB.y-BUB.r>=0'),'rim shows wet',J('BUB.wet>0'));J("delete game.S.aim");J('game.step(20)');print('aim above: bubble gone',J('BUB.on==0'),'water moved up by',y0-J(land));J("game.S.aim='plain'");J('game.step(20)')
         pg.dispatch_event('#blast','pointerdown');print('blast fired',J('game.round.me.wait>0'));J('game.step(60*3)');T('touchEnd');J('game.step(10)');print('flames there before and after',n0,J(near),'nobody left holding',J("game.round.units.every(u=>!u.finger)"));pg.dispatch_event('#blast','pointerdown');print('no second blast yet',J('!game.round.me.shot'))
         # with a helicopter chosen, holding hands the job to the nearest hose
         J("game.S.crews=['crew'];game.S.bays=[{t:'heli',l:1}]");go(5);J('game.step(5)');b=J('game.L.b[0]');tap(b[1],b[2]);J('game.step(60*2)');pg.tap('#early');J('game.step(60*4)');pg.tap('[data-k=heli]')
         F=J("(()=>{const t=game.round.targets.filter(t=>t.k==1)[0];return game.proj(t.x,t.y,t.z)})()");T('touchStart',*F);J('game.step(40)');print('helicopter chosen, hose answers:',J("game.round.units.filter(u=>u.finger).map(u=>u.type).join()"));T('touchEnd');J('game.station()')
+        # the settings page, then a fire inside a house: the ring on the wall, and the glowing spot
+        J('delete game.S.aim;game.station()');pg.tap('#opts');a=J("document.querySelector('.aims [aria-pressed=true]').dataset.aim");pg.tap('[data-aim=plain]');print('aim at first',a,'after a tap',J('game.S.aim'),'saved',J("JSON.parse(localStorage['firehouse.v4']).aim"));pg.tap('#sheet [data-close]')
+        J("game.S.crews=['crew'];game.S.bays=[];game.S.me={power:1}");go(2);J('game.step(5)');b=J('game.L.b.find(b=>b.own)');tap(b[1],b[2]);J('for(let i=0;i<60*9;i++)game.tick(1/60)')
+        hz='game.round.hearts.find(h=>h)';w=J(f'(()=>{{const b=game.L.b.find(b=>b.own),w=toWorld(b,0,b[4]/2);return game.proj(w[0],game.E.groundAt(b[1],b[2])+1.4,w[1])}})()');heat='game.E.dbg(6,game.L.b.find(b=>b.own)[6])'
+        T('touchStart',*w);J('game.step(50)');print('spraying the wall: ring is on a building',J('landing().i>=0&&sight.visible'));T('touchEnd');J('game.step(5)');q=J(f'(()=>{{const h={hz};return game.proj(h.x,h.y,h.z)}})()');a=J(heat);T('touchStart',*q);J('game.step(60)');print('spraying the glowing spot: right in',J('game.round.into>=0'),'the fire inside goes down',a>J(heat));T('touchEnd');J('game.station()')
     print('errors',E)

@@ -32,7 +32,9 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 - **Orders:** `round.send` (go there), `round.attack` (spray that until it is out), `round.protect` (dig round a home). An order interrupts everything. `u.cmd` holds it. When it is done, `choose` picks the next target.
 - **Your hose:** holding the screen (`round.hold`) hands the chosen unit's hose to the player. If that unit cannot reach, `bestHose` in `game.js` picks one that can. The strength is the unit's `flow` × `round.me.mul` × `round.hk`; `HERO` in `levels.js` holds the four upgrades (power, wide, reach, blast). `hk` fades faster than `wk` as calls get harder, so hose upgrades matter. `round.blast` is the big splash.
 - **Wet ground:** the engine keeps the water in every patch of ground (`fireTex`, blue channel) and in every house wall. `wetten` in `scene.js` colours it: damp is darker, soaked is blue with glints and flattened grass. It is the real state, so blue grass really is harder to light, and it dries by itself.
-- **Seeing past the finger:** while a finger sprays, `bubble` in `scene.js` draws the scene again through a longer lens (`uLens` = 1: thin flames, no smoke, thin spray, stronger wet and dry) and shows it in a circle that keeps clear of the finger. The rim fills blue as the ground gets soaked and is orange while it burns. A mouse gets no bubble. `S.aim = 'above'` is the other way: no bubble, and the water lands above the finger (`held` in `game.js`). `'plain'` is neither.
+- **Seeing past the finger:** `S.aim`, chosen on the settings page (`settings` in `game.js`). `'above'` (the default, Chris prefers it): the water lands above the finger (`held`). `'zoom'`: `bubble` in `scene.js` draws the scene again through a longer lens (`uLens` = 1: thin flames, no smoke, stronger wet and dry) in a circle beside the finger. `'plain'`: under the finger. A mouse always aims where it points.
+- **Where the water lands:** `streamHit` in `route.js` follows the stream, as the engine does, to the first wall or roof it comes down on, using the building sizes from `engine.cpp`. `sightTick` in `game.js` draws the ring there, on top of everything. Smoke is thinned (`uThin`) while the player sprays and while a building burns, so that both stay in sight.
+- **Fire inside a building:** water anywhere on it keeps those walls from burning and cools the rooms, but only up to a fixed speed (`E.rooms`). Through the glowing spot (`round.hearts`: a front window, or the top of the roof if no window can be reached from where the hose stands) it works 1.5 times as hard and the limit is three times higher, so hose upgrades count. The spot moves after about 3 s of water. Only the player's own hose and the water blast can use it.
 - **Dispatch:** crew 1 always goes. `dispatchCap` says how many more: one per alarm (`alarms`, from `h`), plus the radio upgrade. `suits` rates each unit for a call and gives the few words on its button. A unit left at home is `null` in `crews` or `bays`, so ids stay the same.
 - **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
 - **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
@@ -47,6 +49,7 @@ Keep these when you change things:
 - One fixed view with no camera to move. Nothing covers the map: messages, countdown and bonus stay in the bottom panel.
 - Digging is for before the fire only, with a limit. During the fire it is all about water.
 - Active play: holding the hose is the strongest thing there is, the game teaches it, and its upgrades are big and permanent.
+- Fighting a house fire must be clear: see where the water lands on the building, and know where to aim.
 - See what is wet, like the wind can be seen. The finger must not hide what it is spraying.
 - Details about the call first, then choose who goes. Always crew 1, plus a few more; bigger fires allow more.
 - Up to three crews of three. One training upgrade improves all of them.
@@ -76,11 +79,12 @@ PACE=6 SLOP=.25 node campaign.js hero      # a whole campaign with one wallet, h
 PACE=6 SLOP=.25 ./spread.sh                # five campaigns side by side, a few minutes
 node upgrades.js 3 4                       # what each upgrade is worth in chapter 3, four tries each
 node orders.js                             # do units do as they are told?
+node house.js                              # a fire inside a house: how long each way of aiming takes, and whether the ring is right
 node safety.js                             # do crews keep clear of the fire?
 node night-shift.js                        # how long the night shift lasts
 ```
 
-`PACE` is seconds between orders and `SLOP` is how often the bot does something silly. 6 and .25 stand for an average player. `HOLD` (default .6) is the share of the time the bot holds the hose, 0 for a player who only gives orders, and `AIM` is how many metres off it points. Bots choose who to dispatch with `suits`; `ALL=1` sends everybody.
+`PACE` is seconds between orders and `SLOP` is how often the bot does something silly. 6 and .25 stand for an average player. `HOLD` (default .6) is the share of the time the bot holds the hose, 0 for a player who only gives orders, `AIM` is how many metres off it points, and `GLOW` (default .6) is how often it aims for the glowing spot of a house. Bots choose who to dispatch with `suits`; `ALL=1` sends everybody.
 
 Last measured, before some small easing of the first chapters: about 57 of 75 stars on average over a campaign. Orders to go somewhere: 106 of 106 followed. Orders to spray: 72 of 81 within 9 seconds, and the rest were mostly too hot to reach. Crews trapped in 30 hard calls: 0. Swings of 3 to 5 stars between runs are only luck.
 

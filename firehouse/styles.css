@@ -1510,3 +1510,15 @@ h2,
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* ---------- settings ---------- */
+#opts {
+  background: var(--paper);
+  color: var(--ink);
+}
+#sheet .aims button {
+  min-height: 62px;
+}
+#sheet .aims [aria-pressed='false'] {
+  box-shadow: none;
+}

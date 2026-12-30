@@ -285,7 +285,7 @@ const LEVELS = [
     seed: 2101,
     goals: [['folk'], ['all'], ['own']],
     tip: 'crew',
-    say: 'The house is already burning, so losing it does not count. Send a crew in for the people first!',
+    say: 'The house is already burning, so losing it does not count. People first, then spray into the glowing window!',
   },
   {
     name: 'Barn road',

@@ -5,7 +5,8 @@ const PACE = +process.env.PACE || 3,
   SLOP = +process.env.SLOP || 0,
   // HOLD = share of the fire during which the player holds a hose by hand (0 = only gives orders), AIM = how far off they point, in metres
   HOLD = +(process.env.HOLD ?? 0.6),
-  AIM = +process.env.AIM || 1;
+  AIM = +process.env.AIM || 1,
+  GLOW = +(process.env.GLOW ?? 0.6); // how often the player aims for the glowing spot of a burning house, not just at the house
 // who goes to a call: crew 1, then the units that suit it best, as many as the call allows
 self.sendOut = (C, st) => {
   const cap = dispatchCap(C, st.kit),
@@ -186,7 +187,8 @@ self.playRound = (E, C, st, how, seed = 1) => {
       held = b[0];
       const a = rnd() * 6.283,
         q = AIM * Math.sqrt(rnd());
-      aim = [b[1].x + Math.cos(a) * q, b[1].y + 0.3, b[1].z + Math.sin(a) * q];
+      const g = b[1].k == 2 && rnd() < GLOW && r.hearts[b[1].i]; // a fire inside a house: some players aim for the glowing spot, some just at the house
+      aim = g ? [g.x + Math.cos(a) * q * 0.4, g.y, g.z + Math.sin(a) * q * 0.4] : [b[1].x + Math.cos(a) * q, b[1].y + 0.3, b[1].z + Math.sin(a) * q];
       if (r.me.kg && !r.me.wait && rnd() < 0.6) {
         const w = r.worst();
         if (w) r.blast(w.x, w.y, w.z);

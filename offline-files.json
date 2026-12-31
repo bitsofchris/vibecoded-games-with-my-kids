@@ -18,33 +18,34 @@
 "firehouse": {
 "title": "Firehouse",
 "icon": "🚒🔥",
-"version": "c71fdfcacb",
-"bytes": 2889490,
+"version": "a8ae26e47e",
+"bytes": 3004090,
 "files": {
 "./firehouse/engine.js": "fe26c78548",
 "./firehouse/flame.jpg": "30d7730c9a",
-"./firehouse/": "27c20e6182",
+"./firehouse/fonts/bungee.woff2": "ea25482c81",
+"./firehouse/fonts/nunito.woff2": "c67f965735",
+"./firehouse/": "fa9e5bdd12",
 "./firehouse/intro/bars.jpg": "5fca0a391c",
 "./firehouse/intro/dig.jpg": "d789ff0f27",
+"./firehouse/intro/gas.jpg": "9ed971a385",
 "./firehouse/intro/jets.jpg": "bcfd747d81",
 "./firehouse/intro/people.jpg": "30658d4aa0",
 "./firehouse/intro/roof.jpg": "36a0996208",
 "./firehouse/intro/spray.jpg": "818f0d6d0c",
-"./firehouse/js/core.js": "1793918463",
-"./firehouse/js/game.js": "fa7c37c337",
-"./firehouse/js/levels.js": "eec746891d",
+"./firehouse/js/core.js": "f0663b3153",
+"./firehouse/js/game.js": "171ee213eb",
+"./firehouse/js/levels.js": "496586e26d",
 "./firehouse/js/places.js": "5bc8fd57e8",
-"./firehouse/js/round.js": "087d3fb39e",
+"./firehouse/js/round.js": "f0b3508243",
 "./firehouse/js/route.js": "bd5f2e6b6b",
-"./firehouse/js/scene.js": "37fc0bfff4",
+"./firehouse/js/scene.js": "732c0fc7a3",
 "./firehouse/js/sound.js": "9250c14ef5",
 "./firehouse/smoke.png": "4214d83ea2",
-"./firehouse/styles.css": "06dd722793",
+"./firehouse/styles.css": "9573878fbe",
 "./firehouse/three.min.js": "ccabb6c3b0"
 },
-"libs": [
-"https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@700;900&display=swap"
-]
+"libs": []
 },
 "sandcastle": {
 "title": "Sandcastle",

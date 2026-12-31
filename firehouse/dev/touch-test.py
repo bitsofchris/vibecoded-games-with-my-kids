@@ -137,7 +137,7 @@ with sync_playwright() as p:
     if on('8'):
         # the harbor: take the fireboat, put out the boat with it, and see that it stays on the water, that crews stay off it, and that a streak grows
         J("game.S.crews=['crew'];game.S.bays=[];game.S.me={power:1};game.S.won={harbour:2}");go(4);J('game.step(5)');pg.tap('[data-t=u1]');b=J('game.L.b.find(b=>b.own)');tap(b[1],b[2]);J('game.step(30)');print('unit',J('game.round[game.unit].type'),'tools',J('game.round.units.length'))
-        J("window.wrong=[0,0,0];window.watch=()=>{const r=game.round,L=game.L,f=r.units.find(u=>u.boat),c=r.u0;if(!L.water(f.x,f.z,.4))wrong[0]++;if(L.water(c.x,c.z,-.7))wrong[1]++;if(f.water<f.cap*.9)wrong[2]++}")
+        J("window.wrong=[0,0,0];window.watch=()=>{const r=game.round,L=game.L,f=r.units.find(u=>u.boat),c=r.u0;if(!L.water(f.x,f.z,.4))wrong[0]++;if(L.water(c.x,c.z))wrong[1]++;if(f.water<f.cap*.9)wrong[2]++}")
         for k in range(60):
             q=J("(()=>{const r=game.round;let b=null;r.jets.forEach(j=>j&&j.forEach(o=>{if(o.f>0&&(!b||o.f>b.f))b=o}));if(!b&&r.targets.length)b=r.targets.find(t=>t.k);return b&&game.proj(b.x,b.y+(b.f||0)*2,b.z)})()")
             if J("game.mode()")=='done':break
@@ -150,4 +150,18 @@ with sync_playwright() as p:
         # every place loads and dresses itself; loading many in a row leaves nothing behind
         for n in (0,7,10,13,14,21,23,24):J(f'game.load({n})');ready();J('game.step(20)');print(n,J("[game.L.name,game.L.place,game.R.info.memory.geometries,game.R.info.programs.length].join(' ')"))
         J('game.station()');pg.tap('#gear [data-ranks]');print('badges',J("[...document.querySelectorAll('.badges li')].map(e=>e.className+' '+e.textContent).join(' | ')"))
+    if on('9'):
+        # a gas leak: tap the red wheel, somebody walks there and shuts it; then the flames can go out
+        J("game.S.crews=['crew','crew'];game.S.bays=[{t:'engine',l:1}];game.S.me={power:1};game.S.stars=Object.fromEntries([...Array(25)].map((_,i)=>[i,7]))");go(10);J('game.step(5)');q=J("[game.round.valves[0].sx,game.round.valves[0].sy]");T('touchStart',*q);T('touchEnd');J('game.step(2)');print('wheel: somebody was called',J('game.round.valves[0].called'))
+        for k in range(20):
+            J('game.step(30)')
+            if J("game.round.valves[0].st")!='in':break
+        print('gas off after',J('+game.round.ft.toFixed(1)'),J('game.round.valves[0].st'))
+        # the board has four offers on one screen; today's call lends a team, pays once, and remembers the best time
+        J('game.station()');pg.tap('#answer');print('offers',J("document.querySelectorAll('[data-offer]').length"),'fit',J("$q('.board').scrollHeight<=$q('.board').clientHeight+1&&$q('.board').getBoundingClientRect().bottom<=innerHeight"))
+        J("game.S.held=0");m=J('game.S.money');pg.tap('[data-offer].l4');print("today's call",J("$q('#sheet').innerText.replace(/\\n+/g,' | ')")[:330]);pg.tap('#sheet [data-go]');ready()
+        print('team',J("game.round.units.map(u=>u.type).join()"),'own units kept',J('game.S.crews.length+game.S.bays.length'));J('game.round.finish([]);game.round.won=true;finish()');time.sleep(2.2);print('won',J('JSON.stringify([game.S.daily,game.S.dailies])'),J("$q('#card').innerText.replace(/\\n+/g,' | ')")[:260])
+        # the gold helmet: the harder version of a call with three stars
+        J('game.station()');pg.tap('#calls');pg.locator('[data-c="1"]').scroll_into_view_if_needed();pg.tap('[data-c="1"]');pg.tap('[data-gold]');leave();J('game.step(5)');J('game.round.finish([]);game.round.won=true;finish()');time.sleep(2.2);print('gold',J('JSON.stringify(game.S.gold)'),J("$q('#card').innerText.replace(/\\n+/g,' | ')")[:260]);pg.screenshot(path='/tmp/t9.png')
+        J('game.station()');pg.tap('#opts');print('diary',J("$q('.grown').textContent"))
     print('errors',E)

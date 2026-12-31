@@ -1,3 +1,16 @@
+/* both fonts travel with the game, so it looks the same with no internet and asks nobody else for them */
+@font-face {
+  font-family: Bungee;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/bungee.woff2) format('woff2');
+}
+@font-face {
+  font-family: Nunito;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url(fonts/nunito.woff2) format('woff2');
+}
 :root {
   color-scheme: light;
   --ink: #2a1a16;
@@ -1918,7 +1931,112 @@ body.turbo #pops {
 .board > .p-town[data-offer] i {
   background: #b5532f;
 }
+/* ---------- the gas wheel, gold helmets, today's call ---------- */
+#folk .p.wheel {
+  width: 48px;
+  height: 48px;
+}
+#folk .p.wheel svg {
+  width: 28px;
+  height: 28px;
+  color: #d8301f;
+}
+#folk .p.wheel.ask::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 4px solid #ffd23a;
+  border-radius: 50%;
+  animation: ask 0.9s ease-out infinite;
+}
+@keyframes ask {
+  0% {
+    transform: scale(0.85);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+.hel {
+  color: #7b6478;
+  display: inline-grid;
+  place-items: center;
+}
+.hel.on {
+  color: var(--gold);
+}
+.hel svg,
+#map .row .hel svg {
+  width: 26px;
+  height: 20px;
+}
+#map .tot .hel svg {
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+}
+#sheet .gold {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  margin: 8px 0;
+  border-radius: 18px;
+  background: #ffb81c;
+  color: #2a1a16;
+  text-align: left;
+}
+#sheet .gold.won {
+  background: #f0dfbd;
+}
+#sheet .gold svg {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+#sheet .gold b,
+#sheet .gold small {
+  display: block;
+}
+.board > .l3[data-offer] {
+  background: #a8650a;
+}
+.board > .l4[data-offer] {
+  background: #17706a;
+}
+.board > .l3 i svg,
+.board > .l4 i svg {
+  color: #fff;
+}
+/* ---------- clear of the notch and the round corners (iPhone, and the app) ---------- */
+#hud {
+  padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 12px calc(12px + env(safe-area-inset-left, 0px));
+}
+#sign {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+}
+#map > div {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+#arcade {
+  margin-top: env(safe-area-inset-top, 0px);
+}
+/* the app has no arcade to go back to */
+.app #arcade {
+  display: none !important;
+}
+.grown {
+  font-size: 15px;
+  color: #cbb6c6;
+}
 @media (prefers-reduced-motion: reduce) {
+  #folk .p.wheel.ask::after {
+    animation: none;
+  }
   .stamp {
     animation-duration: 1.9s;
     animation-name: none;

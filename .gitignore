@@ -1,2 +1,5 @@
 *.cursor
 *.playwright*
+xcuserdata/
+*.xcuserstate
+DerivedData/

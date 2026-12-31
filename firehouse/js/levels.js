@@ -552,13 +552,14 @@ const LEVELS = [
     plan: 'cross',
     h: 7,
     homes: [2, 1, 0, 1],
+    leak: 1,
     burn: 1,
     folk: { own: 2 },
     wind: [0.3, 1, 3],
     seed: 9107,
     goals: [['half'], ['all'], ['time', 60]],
     tip: 'engine',
-    say: 'All pavement: no digging. Keep the fire from jumping next door.',
+    say: 'The gas pipe is broken! Water alone will not put out blue flames. Shut off the gas first.',
   },
   {
     name: 'Row houses',
@@ -580,6 +581,7 @@ const LEVELS = [
     h: 9,
     tanks: 5,
     homes: [2, 1, 0, 2],
+    leak: 1,
     burn: 1,
     folk: { own: 1 },
     wind: [0.3, 1, 4],
@@ -788,6 +790,7 @@ const LEVELS = [
     plan: 'cross',
     h: 16,
     homes: [0, 2, 0, 0, 1, 0, 3, 0],
+    leak: 1,
     burn: 3,
     folk: { own: 3, near: 3 },
     wind: [0.5, 1, 6.4],
@@ -943,6 +946,7 @@ self.TWISTS = {
   gas: ['Gas tanks', (C) => (C.gas = (C.gas || 0) + 2)],
   hay: ['Hay bales', (C) => (C.hay = true)],
   oil: ['Oil on the water', (C) => (C.oil = (C.oil || 0) + 2)],
+  leak: ['Gas leak', (C) => (C.leak = 1)],
   people: ['Full house', (C) => (C.folk.own += 2)],
 };
 // an extra call takes you to a place of its own; the page picks the seeds so that the three offers are in three places
@@ -952,7 +956,7 @@ self.extraCall = (level, h, seed, hard = 0) => {
   const r = rng(seed * 613 + level),
     C = shiftCall(Math.max(-1, Math.round((h - 5 + (level > 1 ? 5 + Math.min(16, hard * 0.7) : 0)) / 2)), seed, extraPlace(level, seed)),
     grass = !!C.front,
-    can = ['storm', 'night', ...(C.kind == 'harbour' ? ['oil'] : C.wild || C.hydN === 0 ? [] : ['dry']), ...(alarms(C) > 1 ? ['less'] : []), ...(grass ? ['gas', 'hay'] : []), ...(C.folk && C.folk.own ? ['people'] : [])];
+    can = ['storm', 'night', ...(C.kind == 'harbour' ? ['oil'] : C.wild || C.hydN === 0 ? [] : ['dry']), ...(alarms(C) > 1 ? ['less'] : []), ...(grass ? ['gas', 'hay'] : []), ...(C.folk && C.folk.own ? ['people'] : []), ...(canLeak(C) ? ['leak'] : [])];
   delete C.shiftNo;
   C.night = false;
   C.hay = C.hay && !grass;
@@ -967,6 +971,43 @@ self.extraCall = (level, h, seed, hard = 0) => {
   C.id = 'x' + level + '-' + seed;
   C.pays = level > 1 ? 0.8 : 0.4; // made-up calls pay well by themselves; this keeps the shop interesting for longer
   C.say = level > 1 ? 'A tough one, for double pay. Win it, and the next is tougher!' : 'Somebody needs help!';
+  return C;
+};
+// gas needs a burning building on dry land, and a player who has met it in chapter 3
+const canLeak = (C) => !!C.burn && C.kind != 'harbour' && !C.leak && C.h >= 8;
+// ---------- gold helmets: every call that has all three stars comes back once more, harder and with a twist. Winning it is enough ----------
+self.goldCall = (C) => {
+  const grass = !!C.front,
+    // the twist is always the same for the same call, and the order goes round so that neighbours differ
+    can = ['storm', ...(C.night ? [] : ['night']), ...(canLeak(C) ? ['leak'] : []), ...(C.folk && C.folk.own ? ['people'] : []), ...(grass && !C.hay ? ['hay'] : []), ...(grass && !C.gas ? ['gas'] : [])],
+    k = can[(C.id * 7 + 3) % can.length],
+    G = { ...C, id: 'g' + C.id, of: C.id, extra: 3, pays: 0.6, h: C.h + 5, wind: [...C.wind], shift: C.shift && C.shift.map((s) => [...s]), folk: C.folk && { ...C.folk }, sure: 0 };
+  TWISTS[k][1](G);
+  G.twists = [TWISTS[k][0]];
+  G.say = 'You know this one. Now it is harder: ' + TWISTS[k][0].toLowerCase() + '. Win it for the gold helmet!';
+  return G;
+};
+// ---------- today's call: the same for everybody on the same day, and everybody gets the same team, so that times can be compared ----------
+const TEAMS = {
+  farm: { crews: ['crew', 'crew'], train: 2, bays: [{ t: 'brush', l: 2 }, { t: 'dozer', l: 1 }], me: { power: 2, wide: 1, reach: 1 } },
+  forest: { crews: ['crew', 'jumpers'], train: 2, bays: [{ t: 'heli', l: 2 }, { t: 'brush', l: 2 }], me: { power: 2, wide: 2, reach: 1 } },
+  city: { crews: ['crew', 'crew'], train: 2, bays: [{ t: 'engine', l: 2 }, { t: 'heli', l: 1 }], me: { power: 2, wide: 1, reach: 2 } },
+  town: { crews: ['crew', 'crew'], train: 2, bays: [{ t: 'engine', l: 2 }, { t: 'heli', l: 2 }], me: { power: 2, wide: 2, reach: 1 } },
+  harbour: { crews: ['crew', 'crew'], train: 2, bays: [{ t: 'engine', l: 2 }], me: { power: 2, wide: 1, reach: 1, blast: 1 } },
+};
+self.dayNo = (d = new Date()) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 0, 1)) / 864e5);
+self.dailyCall = (day) => {
+  const at = PLACE_ORDER[((day * 3) % 5 + 5) % 5],
+    C = shiftCall([0, 1, 2, 0, 1, 3, 2][((day % 7) + 7) % 7], day * 17 + 5, at);
+  delete C.shiftNo;
+  C.extra = 4;
+  C.day = day;
+  C.id = 'd' + day;
+  C.pays = 0.4;
+  C.roll = (((day * 0.6180339) % 1) + 1) % 1; // nothing about it is left to chance
+  C.team = { kit: {}, ...TEAMS[at] };
+  C.goals = [C.goals[0], ['all'], ['time', C.front ? 140 : 75]];
+  C.say = 'Everybody gets this call today, with the same team. Who is the fastest?';
   return C;
 };
 // ---------- older saves ----------
@@ -1467,6 +1508,14 @@ self.buildCall = (E, C) => {
     }
     if (b) L.folk.push({ n: 1, x: b[0], z: b[1] });
   }
+  // a broken gas pipe: the wheel that shuts it off stands at the front corner of the building
+  L.valves = [];
+  L.b.filter((b) => b.own)
+    .slice(0, C.leak || 0)
+    .forEach((b) => {
+      const s = b[1] > 30 ? -1 : 1;
+      L.valves.push(city ? { i: L.b.indexOf(b), x: b[1] + s * (b[3] / 2 + 1.5), z: b[2] + b[4] / 2 - 0.4 } : { i: L.b.indexOf(b), x: b[1] + s * (b[3] / 2 + 1.4), z: b[2] + b[4] / 2 + 1.4 });
+    });
   const hw = (C.front || 0) * (C.early || 1) * (C.fires > 1 ? 0.75 : 1.05);
   for (const O of L.opts) {
     O.fires.forEach((f, k) => {
@@ -1525,6 +1574,9 @@ const INTRO = {
     { pic: 'people', t: 'People are inside!', say: 'One firefighter runs in and brings them out, all by themselves. You take the hose!' },
     { pic: 'jets', t: 'Shoot the big flames', say: 'Hold your circle on the flames until they go out. Then the next ones. When they are all out, the house is saved!', at: [50, 38], hold: 1 },
     { pic: 'bars', t: 'Watch the bars', say: 'Green is the house. Orange is the fire. Empty the orange one!' },
+  ],
+  10: [
+    { pic: 'gas', t: 'Blue flames are gas', say: 'Water makes them small, but they come right back. Tap the red wheel! A crew runs over and shuts off the gas.', at: [50, 38] },
   ],
   // shown the first time a truck goes to a burning building
   roof: { pic: 'roof', t: 'Trucks shoot the roof', say: 'A truck sprays from high up. Aim at the flames coming out of the roof! Crews take the windows.', at: [50, 38], hold: 1 },

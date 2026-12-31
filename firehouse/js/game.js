@@ -55,6 +55,9 @@ const FLAME =
   LOCK = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M7 13V9a8 8 0 0 1 16 0v4h2v15H5V13zm4 0h8V9a4 4 0 0 0-8 0z"/></svg>',
   BOAT = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M2 19h26l-4 8H6zM8 11h10v7H8zM20 5h2v13h-2z"/></svg>',
   PINE_ = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M15 1l7 9h-4l6 8h-5l6 7H17v4h-4v-4H5l6-7H6l6-8H8z"/></svg>',
+  WHEEL = '<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"><circle cx="15" cy="15" r="10.500"/><path d="M15 5v20M6.300 10l17.400 10M6.300 20l17.400-10"/></svg>',
+  HELMET = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M5 19C5 9 9 4 15 4s10 5 10 15zM1 21h28c0 3-5 5-14 5S1 24 1 21z"/><path d="M15 8l4 3-1 5h-6l-1-5z" fill="#fff3df"/></svg>',
+  TODAY = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M4 7h22v19H4zM8 3h3v5H8zm11 0h3v5h-3z"/><path d="M7 12h16v11H7z" fill="#fff3df"/><path d="M15 12.500l1.600 3.300 3.700.5-2.700 2.500.7 3.600-3.300-1.800-3.300 1.800.7-3.600-2.700-2.500 3.700-.5z"/></svg>',
   KICON = { wild: FLAME, house: BLAZE, city: CITY, depot: TANK, camp: PERSON, harbour: BOAT },
   KNAME = { wild: 'Wildfire', house: 'House fire', city: 'City fire', depot: 'Tank yard', camp: 'People missing', harbour: 'Harbor fire' };
 const home_ = () => (L && L.water ? BOAT : HOUSE); // what the bar at the top counts
@@ -197,7 +200,7 @@ function load(n, go) {
   $('boot').textContent = C.name;
   requestAnimationFrame(() =>
     setTimeout(() => {
-      round = new Round(E, C, {
+      round = new Round(E, C, C.team || {
         crews: S.crews.map((t, i) => (!go || !i || go.crews.includes(i) ? t : null)),
         train: S.train,
         bays: S.bays.map((b, i) => (!go || go.bays.includes(i) ? b : null)),
@@ -415,8 +418,10 @@ const puff = (x, y, z, s, g, life, a, col, glow = 0, up = 3) => {
 function jetFlames() {
   const o = [];
   round.jets.forEach((J, i) => {
+    const gas = round.gasOn(i);
     (J || []).forEach((j, k) => {
       if (j.f < 0.06) return;
+      const from = o.length;
       const H = round.jetLen(j) * (1 + 0.12 * Math.sin(time * 7 + k * 2.1 + i)) * (j.cover ? 0.93 : 1),
         w = (j.win ? 1.5 : 2.1) + j.f * (j.win ? 1.7 : 2.4),
         ph = (i * 0.37 + k * 0.23) % 1,
@@ -429,6 +434,7 @@ function jetFlames() {
       at(1, 0, H * 0.45, w * 1.25, 0.19);
       // just broken through: a ball of fire rolls out
       if (j.boom) at(1.3, 0, H * 1.35, w * 1.5, 0.2);
+      if (gas) for (let q = from; q < o.length; q++) (q - from) % 5 == 1 || (o[q][6] = 9); // blue, with one orange tongue in it
     });
     // behind the windows that still hold: a glow that comes and goes
     if (J && J.heat > 0.25)
@@ -725,7 +731,7 @@ function makeUnits() {
       g = add(g);
       const n = Math.min(4, 2 + u.l);
       for (let i = 0; i < n; i++) g.add(fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
-      if (round.folk.length) {
+      if (round.folk.length || round.valves.length) {
         // the one who runs in, and the people walking back with them
         u.rg = add(new T3.Group());
         for (let i = 0; i < 4; i++) u.rg.add(i ? fireman('#2f7fe0', '#ffd23a') : fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
@@ -1802,6 +1808,13 @@ function react(ev) {
       [392, 523, 659, 784, 1046, 1318].forEach((f, i) => Snd.tone(f, i * 0.05));
       Snd.hiss();
       if (!S.toldTurbo) (S.toldTurbo = 1), tell('TURBO! Extra strong water for a few seconds. Keep putting out flames to get it again', 5);
+    } else if (e.k == 'gasoff') {
+      const v = e.v;
+      pop('Gas is off!', v.x, E.groundAt(v.x, v.z) + 5, v.z, 1);
+      party(v.x, E.groundAt(v.x, v.z) + 2, v.z, 16);
+      [660, 520, 390].forEach((f, i) => Snd.tone(f, i * 0.08));
+      Snd.hiss();
+      tell('The gas is off. Now put it out!', 4);
     } else if (e.k == 'lost') {
       pop(b.boat ? 'It sank!' : e.own ? 'Burned down' : 'Lost', b[1], y, b[2]);
       shake = calm ? 0 : 0.25;
@@ -1822,7 +1835,7 @@ function react(ev) {
       Snd.tone(450, 0.12);
     } else if (e.k == 'go') {
       const f = L.folk.reduce((a, f) => a + f.n, 0);
-      tell(L.water && (S.toldBoat || 0) < 2 ? ((S.toldBoat = (S.toldBoat || 0) + 1), 'Try the fireboat! It never runs out of water') : f ? `${f} ${f > 1 ? 'people' : 'person'} inside! One of the crew is running in. You spray!` : 'Put it out before it spreads', 5);
+      tell(round.valves.length ? 'Blue flames are gas! Tap the red wheel to shut it off' : L.water && (S.toldBoat || 0) < 2 ? ((S.toldBoat = (S.toldBoat || 0) + 1), 'Try the fireboat! It never runs out of water') : f ? `${f} ${f > 1 ? 'people' : 'person'} inside! One of the crew is running in. You spray!` : 'Put it out before it spreads', 5);
     } else if (e.k == 'seen') {
       const P = L.front,
         p = P[0] || L.fires[0];
@@ -2024,6 +2037,20 @@ function phase() {
 }
 let folkEl = [],
   hudN = 0;
+// the wheel that shuts off a gas pipe
+function valveModel() {
+  const g = new T3.Group();
+  cyl(g, 0.16, 0.2, 1.3, 0, 0.65, 0, '#e8b024', 8);
+  g.wheel = new T3.Group();
+  g.wheel.position.set(0, 1.45, 0.1);
+  g.wheel.rotation.x = -0.6;
+  const m = new T3.Mesh(new T3.TorusGeometry(0.62, 0.13, 6, 18), new T3.MeshLambertMaterial({ color: '#d8301f' }));
+  g.wheel.add(m);
+  for (let i = 0; i < 3; i++) cyl(g.wheel, 0.07, 0.07, 1.2, 0, 0, 0, '#d8301f', 6).rotation.z = (i * Math.PI) / 3;
+  g.add(g.wheel);
+  g.scale.setScalar(1.35);
+  return g;
+}
 function makeFolk() {
   const used = [];
   for (const o of L.opts) {
@@ -2042,7 +2069,14 @@ function makeFolk() {
     round.folk.map((f) => `<div class="p">${PERSON}${f.n > 1 ? `<b>${f.n}</b>` : ''}</div>`).join('') +
     L.opts.map((o) => `<div class="odd">${Math.round(o.p * 20) * 5}%</div>`).join('') +
     L.b.map(() => '<div class="hb" hidden><i>' + home_() + '<s><u></u></s></i><i class="f">' + FLAME + '<s><u></u></s></i></div>').join('');
+  for (const v of round.valves) $('folk').insertAdjacentHTML('beforeend', `<div class="p wheel">${WHEEL}</div>`);
   folkEl = [...$('folk').children];
+  for (const v of round.valves) {
+    v.g = valveModel();
+    v.g.position.set(v.x, E.groundAt(v.x, v.z), v.z);
+    scene.add(v.g);
+    unitG.push(v.g);
+  }
   for (const f of round.folk)
     if (f.home === undefined) {
       f.g = fireman('#2f7fe0', '#ffd23a');
@@ -2052,6 +2086,20 @@ function makeFolk() {
     }
 }
 function folkHud() {
+  round.valves.forEach((v, i) => {
+    const e = folkEl[round.folk.length + L.opts.length + L.b.length + i],
+      on = v.st == 'in' && mode != 'done';
+    e.hidden = !on;
+    if (v.by) v.g.wheel.rotation.z -= 0.12;
+    if (!on) return;
+    const [x, y] = proj(v.x, E.groundAt(v.x, v.z) + 3.4, v.z);
+    v.sx = Math.max(24, Math.min(cw - 24, x));
+    v.sy = y;
+    e.style.transform = `translate(${v.sx - 24}px,${v.sy - 24}px)`;
+    e.style.setProperty('--f', Math.round(v.p * 360) + 'deg');
+    e.style.setProperty('--h', '#3fa7ff');
+    e.classList.toggle('ask', !v.called);
+  });
   L.opts.forEach((o, i) => {
     const e = folkEl[round.folk.length + i],
       on = !round.lit && !round.seen && o.front.length;
@@ -2204,6 +2252,16 @@ const total = () => Object.values(S.stars).reduce((a, m) => a + (m & 1) + ((m >>
   };
 const callOpen = (C) => chOpen(C.ch) && (C.id % 5 == 0 || (S.stars[C.id - 1] & 1) == 1 || (S.skip || 1) > C.ch),
   nextCall = () => LEVELS.find((C) => callOpen(C) && !(S.stars[C.id] & 1)) || LEVELS.find((C) => callOpen(C) && S.stars[C.id] != 7);
+// gold helmets, and today's call
+const goldN = () => Object.keys(S.gold || {}).length,
+  goldOpen = (C) => S.stars[C.id] == 7,
+  nextGold = () => {
+    const C = LEVELS.find((C) => goldOpen(C) && !(S.gold || {})[C.id]);
+    return C && goldCall(C);
+  },
+  clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`,
+  // what the player did today; a new day starts empty
+  todays = (day = dayNo()) => (S.daily && S.daily.day == day ? S.daily : (S.daily = { day, stars: 0, t: 0, tries: 0 }));
 const shiftOpen = () => chOpen(3),
   nightCall = () => {
     if (!S.shift) S.shift = { k: 0, seed: (Math.random() * 9999) | 0 };
@@ -2226,6 +2284,14 @@ function finish() {
     nb = (fresh_ & 1) + ((fresh_ >> 1) & 1) + ((fresh_ >> 2) & 1),
     again = old & 1,
     ch0 = chNow();
+  // a small diary, only on this device: on how many days it was played, how many calls, how long
+  const G = (S.log ??= { days: 0, last: -1, calls: 0, sec: 0 });
+  if (G.last != dayNo()) G.days++, (G.last = dayNo());
+  G.calls++;
+  G.sec += Math.round(r.ft);
+  let first = false,
+    faster = false;
+  const helmet0 = C.extra == 3 && !(S.gold || {})[C.of];
   let pay_ = again ? Math.round(r.pay / 10) * 5 : r.pay,
     star$ = night || C.extra ? 0 : nb * (20 + 6 * C.ch);
   if (night) {
@@ -2233,6 +2299,18 @@ function finish() {
       S.shift.k++;
       S.shiftBest = Math.max(S.shiftBest || 0, S.shift.k);
     } else S.shift = null;
+  } else if (C.extra == 3) {
+    if (r.won) (S.gold ??= {})[C.of] = 1;
+  } else if (C.extra == 4) {
+    const D = todays(C.day);
+    first = r.won && !D.stars;
+    if (first) S.dailies = (S.dailies || 0) + 1;
+    if (r.won) {
+      faster = D.t && r.outAt < D.t;
+      if (!D.t || r.outAt < D.t) D.t = r.outAt;
+      D.stars = Math.max(D.stars || 0, r.stars);
+    }
+    D.tries = (D.tries || 0) + 1;
   } else if (C.extra) {
     if (r.won) S.jobs[C.extra] = undefined; // a new one takes its place
     if (r.won && C.extra > 1) S.hard = (S.hard || 0) + 1;
@@ -2247,14 +2325,18 @@ function finish() {
   if (r.won) S.won[at_] = (S.won[at_] || 0) + 1;
   const b1 = badgeOf(S.won[at_] || 0),
     badge = b1 > b0 ? BADGE_PAY[b0] : 0;
-  star$ += bestPay + badge;
+  // the first win of the day, and a new helmet
+  const daily$ = first ? 60 + 20 * chNow() : 0,
+    helmet$ = helmet0 && r.won ? 60 + 12 * LEVELS[C.of].ch : 0;
+  if (C.extra == 4 && r.won && !first) pay_ = 0; // only the first time pays, the others are for the clock
+  star$ += bestPay + badge + daily$ + helmet$;
   S.money += pay_ + star$;
   const xp0 = S.xp;
   S.xp += callXp(r.won, r.stars, C.extra);
   const up_ = rankOf(S.xp) > rankOf(xp0) ? RANKS[rankOf(S.xp) - 1] : null;
   save();
   const opened = chNow() > ch0 ? CHAPTERS[chNow() - 1].name : '';
-  after = night ? (r.won ? nightCall() : null) : !r.won ? C : boardOpen() ? 'board' : nextCall();
+  after = C.extra == 4 && r.won ? 'board' : night ? (r.won ? nightCall() : null) : !r.won ? C : boardOpen() ? 'board' : nextCall();
   setTimeout(() => {
     if (mode != 'done') return;
     $('ct').textContent = !r.won
@@ -2284,12 +2366,20 @@ function finish() {
       (r.bonus ? row('Fire out fast', '$' + r.bonus) : '') +
       (r.treePay ? row(r.treesUp + ' trees standing', '$' + r.treePay) : '') +
       (again ? row('Second visit', 'half pay') : '') +
-      (C.extra > 1 && r.won ? row('Double pay', '$' + r.pay / 2) : '') +
+      (daily$ ? row("Today's call, first win", '$' + daily$) : '') +
+      (helmet$ ? row('A gold helmet!', '$' + helmet$) : '') +
+      (C.extra == 2 && r.won ? row('Double pay', '$' + r.pay / 2) : '') +
       (nb && !night && !C.extra ? row(`${nb} new star${nb > 1 ? 's' : ''}`, '$' + nb * (20 + 6 * C.ch)) : '') +
       (best > 4 ? row(`Best streak ×${best}${record ? ', a record!' : ''}`, '$' + bestPay) : '') +
       (badge ? row(`Badge: ${PLACES[at_].badge[b0]}`, '$' + badge) : '');
     $('news').textContent = opened
       ? `New chapter: ${opened}!`
+      : C.extra == 4 && r.won
+        ? `Your time: ${clock(r.outAt)}. ${faster ? 'A new best!' : r.outAt > todays(C.day).t ? 'Best today: ' + clock(todays(C.day).t) : 'Can anybody at home beat it?'}`
+      : C.extra == 3 && r.won
+        ? `Gold helmets: ${goldN()} of ${LEVELS.length}`
+      : !night && !C.extra && bits == 7 && old != 7
+        ? 'All three stars! Now you can play it for a gold helmet.'
       : night
         ? r.won
           ? `Shift call ${S.shift.k} done. Best: ${S.shiftBest}`
@@ -2380,7 +2470,7 @@ function station() {
     need = ch < 5 ? CHAPTERS[ch].stars - total() : 0,
     gate = ch < 5 && !LEVELS.some((C) => callOpen(C) && !(S.stars[C.id] & 1));
   $('answer').innerHTML = boardOpen()
-    ? 'Answer a call<small>3 calls are waiting</small>'
+    ? `Answer a call<small>${todays().stars ? '3 calls are waiting' : "Today's call is new!"}</small>`
     : c
     ? `Answer the call<small>${gate ? `${need} more star${need > 1 ? 's' : ''} to open ${CHAPTERS[ch].name}` : `Chapter ${c.ch}: ${c.name}`}</small>`
     : 'Night shift<small>Every star is yours</small>';
@@ -2395,7 +2485,7 @@ function map() {
     T = total(),
     ch = chNow();
   $('map').innerHTML =
-    `<div role="dialog" aria-label="All calls"><header><button class="sq" data-close="1" aria-label="Back"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg></button><h2>All calls</h2><b class="tot">${star(1)}${T}</b></header>` +
+    `<div role="dialog" aria-label="All calls"><header><button class="sq" data-close="1" aria-label="Back"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg></button><h2>All calls</h2><b class="tot">${goldN() ? `<i class="hel on">${HELMET}</i>${goldN()} ` : ''}${star(1)}${T}</b></header>` +
     CHAPTERS.map((c, i) => {
       const o = chOpen(i + 1),
         L5 = LEVELS.slice(i * 5, i * 5 + 5),
@@ -2407,7 +2497,7 @@ function map() {
         (C) => {
           const q = o && callOpen(C),
             m = S.stars[C.id] || 0;
-          return `<button data-c="${C.id}" class="${C == nx ? 'now' : ''}" ${q ? '' : 'aria-disabled="true"'} aria-label="${C.name}">${q ? KICON[C.kind] : LOCK}${starN(m)}</button>`;
+          return `<button data-c="${C.id}" class="${C == nx ? 'now' : ''}" ${q ? '' : 'aria-disabled="true"'} aria-label="${C.name}${m == 7 ? ', gold helmet' : ''}">${q ? KICON[C.kind] : LOCK}${m == 7 ? `<span class="hel ${(S.gold || {})[C.id] ? 'on' : ''}">${HELMET}</span>` : starN(m)}</button>`;
         },
       ).join('')}</div></section>`;
     }).join('') +
@@ -2427,6 +2517,7 @@ function brief(C) {
       C.burn ? `${C.burn > 1 ? C.burn + (C.kind == 'harbour' ? ' boats' : ' buildings') : C.kind == 'harbour' ? '1 boat' : '1 building'} already burning` : '',
       C.kind == 'harbour' ? n + (n > 1 ? ' boats to protect' : ' boat to protect') : n + (n > 1 ? ' buildings to protect' : ' home to protect'),
       f ? `${f} ${f > 1 ? 'people' : 'person'} ${C.folk.lost ? 'to find' : 'inside'}` : '',
+      C.leak ? 'gas leak' : '',
       C.tanks ? C.tanks + ' tanks' : '',
       C.oil ? 'burning oil' : '',
       C.kind == 'harbour' ? 'a fireboat for you' : C.kind == 'city' || C.kind == 'depot' || C.kind == 'house' ? 'no digging' : C.wild ? 'no road' : '',
@@ -2443,10 +2534,15 @@ function brief(C) {
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `${C.extra ? 'Extra call' : 'Chapter ' + C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g, C)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `${C.extra == 4 ? "Today's call" : C.extra == 3 ? 'Gold helmet' : C.extra ? 'Extra call' : 'Chapter ' + C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length && !C.team ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g, C)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
   // the same call again: the same units. Otherwise choose anew, unless everybody fits anyway
+  if (C.team) {
+    $('send').innerHTML = `<h3>Today's team</h3><div class="who">${team_(C)}</div><button class="go" data-go="1">Go!</button>`;
+    return;
+  }
+  if (!nt && !C.extra && goldOpen(C)) $('send').insertAdjacentHTML('beforebegin', `<button class="gold${(S.gold || {})[C.id] ? ' won' : ''}" data-gold="${C.id}">${HELMET}<span><b>${(S.gold || {})[C.id] ? 'Gold helmet won!' : 'Play for the gold helmet'}</b><small>Harder: ${goldCall(C).twists[0].toLowerCase()}</small></span></button>`);
   const all = ready_(C),
     cap = dispatchCap(C, S.kit),
     last = S.sent && S.sent.id === (nt ? 'n' + C.shiftNo : C.id) ? S.sent.who.filter((k) => all.some((o) => o.key == k)) : [];
@@ -2455,6 +2551,11 @@ function brief(C) {
 }
 // ---------- dispatch: who comes along? ----------
 let send = [];
+// the team that everybody gets for today's call
+const team_ = (C) =>
+  [...C.team.crews.map((t) => ({ t, l: C.team.train, n: 3 })), ...C.team.bays.map((b) => ({ ...b, n: UNITS[b.t].cost.length }))]
+    .map((o, i) => `<button class="on fixed" disabled style="--c:${UC[i]}">${ICON[o.t]}<b>${UNITS[o.t].name}</b>${dots(o.l, o.n)}</button>`)
+    .join('') + (C.kind == 'harbour' ? `<button class="on fixed" disabled style="--c:${VC[2]}">${ICON.fireboat}<b>Fireboat</b></button>` : '');
 // everybody at the station but crew 1, best for this call first
 const ready_ = (C) =>
     [
@@ -2501,14 +2602,15 @@ const boardOpen = () => LEVELS.filter((C) => S.stars[C.id] & 1).length >= 3 || (
   };
 let offers = [];
 function board() {
-  offers = [nextCall() || nightCall(), extra(1), extra(2)];
+  offers = [nextCall() || nextGold() || nightCall(), extra(1), extra(2), dailyCall(dayNo())];
   save();
-  const small = (C) => (C.extra ? PLACES[placeOf(C)].name + ': ' + C.twists.join(', ').toLowerCase() : C.shiftNo ? 'Night shift, call ' + C.shiftNo : C.say),
-    pays = (C) => (C.extra ? (C.extra > 1 ? 'Double pay' : '') : C.shiftNo ? 'Best ' + (S.shiftBest || 0) : starN(S.stars[C.id] || 0));
+  const D = todays();
+  const small = (C) => (C.extra == 4 ? (D.t ? `Your time: ${clock(D.t)}. Can you beat it?` : 'Same call, same team for everybody. Who is fastest?') : C.extra == 3 ? 'For the gold helmet: ' + C.twists[0].toLowerCase() : C.extra ? PLACES[placeOf(C)].name + ': ' + C.twists.join(', ').toLowerCase() : C.shiftNo ? 'Night shift, call ' + C.shiftNo : C.say),
+    pays = (C) => (C.extra == 4 ? (D.stars ? starN((1 << D.stars) - 1) : 'New!') : C.extra ? (C.extra == 2 ? 'Double pay' : '') : C.shiftNo ? 'Best ' + (S.shiftBest || 0) : starN(S.stars[C.id] || 0));
   $('sheet').innerHTML =
     '<div role="dialog" aria-label="Which call?" class="board"><h2>Which call?</h2>' +
     offers
-      .map((C, i) => `<button data-offer="${i}" class="l${C.extra || 0} p-${placeOf(C)}"><i>${C.kind == 'house' || C.kind == 'depot' ? KICON[C.kind] : PICON[placeOf(C)]}</i><span><b>${C.name}</b><small>${small(C)}</small></span><em>${pays(C)}</em></button>`)
+      .map((C, i) => `<button data-offer="${i}" class="l${C.extra || 0} p-${placeOf(C)}"><i>${C.extra == 4 ? TODAY : C.extra == 3 ? HELMET : C.kind == 'house' || C.kind == 'depot' ? KICON[C.kind] : PICON[placeOf(C)]}</i><span><b>${C.extra == 4 ? "Today's call" : C.name}</b><small>${small(C)}</small></span><em>${pays(C)}</em></button>`)
       .join('') +
     '<button class="sell" data-close="1">Back</button></div>';
   $('sheet').hidden = false;
@@ -2565,7 +2667,7 @@ function settings() {
     Object.entries(AIMS)
       .map(([k, a]) => `<button data-aim="${k}" class="can" aria-pressed="${aiming() == k}">${star(aiming() == k)}<span><b>${a[0]}</b></span><p>${a[1]}</p></button>`)
       .join('') +
-    `</div><button class="sell" data-close="1">Done</button></div>`;
+    `</div><p class="grown">For grown-ups: played on ${(S.log || {}).days || 0} ${(S.log || {}).days == 1 ? 'day' : 'days'}, ${(S.log || {}).calls || 0} calls, ${Math.round(((S.log || {}).sec || 0) / 60)} minutes of firefighting. This stays on this device.</p><button class="sell" data-close="1">Done</button></div>`;
   $('sheet').hidden = false;
 }
 $('opts').onclick = settings;
@@ -2597,6 +2699,7 @@ $('sheet').onclick = (e) => {
     return;
   }
   if (D.offer) return brief(offers[+D.offer]);
+  if (D.gold) return brief(goldCall(LEVELS[+D.gold]));
   if (D.how) {
     introP = pages($('sheet').call);
     return intro($('sheet').call, 0);
@@ -2621,6 +2724,7 @@ $('sheet').onclick = (e) => {
     settings();
     return;
   }
+  if (D.go && $('sheet').call.team) return load($('sheet').call);
   if (D.go) {
     const C = $('sheet').call,
       left = spare();
@@ -2861,7 +2965,17 @@ const lift = (e) => {
   } else if (f && f.spray) {
   } else if (ok && f && !f.moved) {
     const g = aimAt(f);
-    if (g) {
+    const wheel = mode != 'done' && round.valves.find((v) => v.st == 'in' && Math.hypot(v.sx - f[0], v.sy - f[1]) < 32);
+    if (wheel) {
+      begin();
+      if (round.turnOff(wheel)) {
+        S.gas = Math.min(9, (S.gas || 0) + 1);
+        pop('On it!', wheel.x, E.groundAt(wheel.x, wheel.z) + 4, wheel.z);
+        tell('A crew is running to shut off the gas. Keep the flames small!', 4);
+        Snd.tone(520);
+        Snd.tone(660, 0.09);
+      } else tell('Somebody is on the way already', 2);
+    } else if (g) {
       const help = round.folk.find((p) => p.st == 'in' && p.home === undefined && p.sx !== undefined && Math.hypot(p.sx - f[0], p.sy - f[1]) < 24),
         q = help ? [help.x, help.z] : clampQ(g),
         u = U(),

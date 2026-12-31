@@ -65,6 +65,8 @@ self.Round = class {
     this.bonus = 0;
     this.bonus0 = Math.round((L.b.reduce((a, b) => a + (b.own ? 0 : kindOf(b).pay), 0) * 0.35) / 5) * 5;
     this.folk = L.folk.map((f) => ({ ...f, st: 'in', p: 0, air: 1, air0: C.air || (f.home === undefined ? 30 : 46) }));
+    // broken gas pipes: { i = the building they feed, x, z = the wheel, called = the player asked for it, st = 'in' while the gas is on }
+    this.valves = (L.valves || []).map((v) => ({ ...v, valve: true, st: 'in', p: 0, called: false, by: null }));
     this.early = this.ready = 0;
     E.probeClear();
     this.probed = false;
@@ -809,6 +811,7 @@ self.Round = class {
         const d = Math.hypot(j.x - from[0], j.z - from[2]) - j.f;
         if (j.f > 0 && d < nd && !(mine && mine.cover.j == j)) (nd = d), (near = j);
       }
+      const gas = this.gasOn(i);
       for (const j of J) {
         const hit = s && j.f > 0 && this.coverOf(j, s.x, s.y, s.z) > 0.25;
         let k = 0; // how much smaller the flames get, per second
@@ -833,6 +836,7 @@ self.Round = class {
             // beaten part of the way down: it comes back slowly, and only a little, so that going from one to the next is never for nothing
             if (j.hitT > 5) j.f = Math.max(j.f, Math.min(j.max, j.low + 0.2, j.f + dt * 0.03));
           } else if (j.hitT > 4) j.f = Math.min(j.max, j.f + dt * 0.1);
+          if (gas) j.f = Math.max(j.f, 0.36 * j.max); // water alone never puts out a gas flame
           j.low = Math.min(j.low ?? 1, j.f);
           if (j.boom && k < 0.03) j.f = Math.min(j.max * 0.7, j.f + dt * 0.8);
           if (j.f < 0.06) {
@@ -1503,10 +1507,13 @@ self.Round = class {
       const dx = x - u.x,
         dz = z - u.z,
         l = Math.hypot(dx, dz),
-        m = Math.min(l, v);
+        m = Math.min(l, v),
+        x0 = u.x,
+        z0 = u.z;
       if (l > 1e-3) {
         u.x += (dx / l) * m;
         u.z += (dz / l) * m;
+        this.dry(u, x0, z0);
         u.yaw = Math.atan2(-dx, -dz);
         u.moving = true;
       }
@@ -1697,13 +1704,16 @@ self.Round = class {
   // ---------- people ----------
   // front door of a building, or the place where somebody is lost
   door(f) {
-    if (f.home === undefined) return [f.x, f.z];
+    if (f.valve || f.home === undefined) return [f.x, f.z];
     const b = this.L.b[f.home];
     return this.city ? [b[1] + (b[1] > 30 ? -1 : 1) * (b[3] / 2 + 1.1), b[2]] : [b[1], b[2] + b[4] / 2 + 1.3];
   }
   // ---------- rescue: one of the crew runs in by itself, the others keep spraying. The player never has to ask ----------
   // who next? buildings on fire first, then whoever has the least air. Lost people only when the crew comes close: finding them is the job
   next(u) {
+    const free = (v) => v.st == 'in' && !this.crews.some((o) => o.runner && o.runner.f == v && !o.runner.back),
+      wheel = this.valves.find((v) => v.called && free(v));
+    if (wheel) return wheel;
     const s = (f) => (f.home === undefined ? 1 : this.state[f.home] ? 0 : 2) + f.air;
     return this.folk
       .filter(
@@ -1712,7 +1722,34 @@ self.Round = class {
           !this.crews.some((o) => o.runner && o.runner.f == f && !o.runner.back) &&
           (f.home !== undefined ? this.state[f.home] || this.lit : Math.hypot(f.x - u.x, f.z - u.z) < 22),
       )
-      .sort((a, b) => s(a) - s(b))[0];
+      .sort((a, b) => s(a) - s(b))[0] || (this.ft > 25 && this.valves.find(free)); // nobody thought of the gas: a crew goes by itself in the end
+  }
+  // is the gas still on in this building?
+  gasOn(i) {
+    return this.valves.some((v) => v.i == i && v.st == 'in');
+  }
+  // "shut off the gas": the nearest free runner goes
+  turnOff(v) {
+    if (!v || v.st != 'in' || v.called) return false;
+    v.called = true;
+    return true;
+  }
+  gasTick(dt, ev) {
+    for (const v of this.valves) {
+      if (v.st != 'in') continue;
+      if (this.state[v.i] == 3) {
+        v.st = 'gone';
+        continue;
+      }
+      v.by = this.crews.find((u) => u.runner && u.runner.at && u.runner.f == v) || null;
+      if (!v.by) continue;
+      v.p += dt / 2.4;
+      if (v.p < 1) continue;
+      v.st = 'out';
+      // without the gas the flames drop at once
+      for (const j of this.jets[v.i] || []) j.f *= 0.6;
+      ev.push({ k: 'gasoff', v });
+    }
   }
   runTick(dt) {
     for (const u of this.crews) {
@@ -1824,6 +1861,14 @@ self.Round = class {
       u.still = true;
     } else if (s && Math.hypot(s[0] - u.x, s[1] - u.z) > 6) u.still = false;
   }
+  // nobody but the fireboat steps onto the water: slide along the edge, or stay
+  dry(u, x0, z0) {
+    const W = this.L.water;
+    if (!W || u.boat || !W(u.x, u.z) || W(x0, z0)) return;
+    if (!W(u.x, z0)) u.z = z0;
+    else if (!W(x0, u.z)) u.x = x0;
+    else (u.x = x0), (u.z = z0);
+  }
   hoseTick(u, j, dt, ev, go) {
     const E = this.E;
     j.p = [[u.x, u.z]];
@@ -1904,9 +1949,12 @@ self.Round = class {
         ev.push({ k: 'hotway', u });
       }
     }
-    const q = this.outside([u.x, u.z], 0.7);
+    const q = this.outside([u.x, u.z], 0.7),
+      x0 = u.x,
+      z0 = u.z;
     u.x = Math.max(this.A[0], Math.min(this.A[2], q[0]));
     u.z = Math.max(this.A[1], Math.min(this.A[3], q[1]));
+    this.dry(u, x0, z0);
     u.yaw = Math.atan2(-(a[0] - u.x), -(a[2] - u.z));
     if (j.finger) {
       u.far = d > far;
@@ -2425,7 +2473,7 @@ self.Round = class {
       ev.push({ k: 'wind' });
     }
     if (this.lit && (this.eye = (this.eye || 0) + 1) % 10 == 1) this.look3();
-    if (this.folk.length) this.runTick(dt), this.folkTick(dt, ev);
+    if (this.folk.length || this.valves.length) this.runTick(dt), this.folkTick(dt, ev), this.gasTick(dt, ev);
     if (this.tanks0 && this.eye % 30 == 0) {
       const n = L.gasAt.filter((g) => !E.propAlive(g[2])).length;
       this.boom = n;
@@ -2707,7 +2755,7 @@ self.Round = class {
         this.fee,
     );
     if (this.C.pays) {
-      const k = this.C.pays / this.C.extra,
+      const k = this.C.pays / (this.C.extra == 2 ? 2 : 1),
         r5 = (v) => Math.round((v * k) / 5) * 5;
       for (const b of this.bill) b.pay = r5(b.pay);
       for (const q of ['treePay', 'bonus', 'ready', 'folkPay', 'tankPay', 'callPay', 'early', 'fee']) this[q] = r5(this[q] || 0);
@@ -2715,7 +2763,7 @@ self.Round = class {
         0,
         this.bill.reduce((a, b) => a + b.pay, 0) + this.treePay + this.bonus + this.ready + this.folkPay + this.tankPay + this.callPay + (alive ? this.early : 0) - this.fee,
       );
-      if (won && this.C.extra > 1) this.pay *= 2; // double pay
+      if (won && this.C.extra == 2) this.pay *= 2; // double pay
     }
     this.goals = (this.C.goals || [['half'], ['all'], ['calm']]).map((g) => this.goalMet(g));
     this.won = this.goals[0];

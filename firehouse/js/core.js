@@ -7,6 +7,9 @@ const $ = (i) => document.getElementById(i),
   WX = 60,
   WZ = 96,
   T3 = THREE;
+// inside the iPhone and iPad app (ios/): it keeps a second copy of the save, because iOS may throw away what a web page stores
+const APP = self.webkit && self.webkit.messageHandlers && self.webkit.messageHandlers.save;
+if (APP) document.documentElement.classList.add('app');
 let E,
   sound = true,
   slow = false,
@@ -23,7 +26,7 @@ try {
     v3 = G(3),
     v2 = G(2),
     v1 = G(1);
-  if (v4) S = upgradeRank({ ...S, xp: undefined, ...v4 });
+  if (v4 || self.SAVED) S = upgradeRank({ ...S, xp: undefined, ...(v4 || self.SAVED) });
   else {
     const o = v3 || (v2 ? upgradeBays(v2) : v1 ? upgradeBays(upgradeSave(v1)) : null);
     if (o) S = { ...S, ...upgradeCampaign(o) };
@@ -37,6 +40,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches,
       localStorage.setItem('firehouse.v4', JSON.stringify(S));
       localStorage.setItem('firehouse.sound', sound ? '1' : '0');
     } catch (e) {}
+    if (APP) APP.postMessage(JSON.stringify(S));
   };
 const F32 = (p, n) => new Float32Array(E.memory.buffer, p, n),
   U16 = (p, n) => new Uint16Array(E.memory.buffer, p, n),

@@ -21,6 +21,8 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 | `js/scene.js` | three.js scene, ground painting, plants and wind, flames, smoke, models |
 | `js/game.js` | Input, drawing plans, the bottom panel, the station, the map of calls, the main loop |
 | `flame.jpg`, `smoke.png` | Made by the programs in `dev/art` |
+| `fonts/` | Bungee and Nunito, under the Open Font License (kept next to them). The game loads nothing from other sites |
+| `../ios/` | The iPhone and iPad app: the same files, copied in at every build. See its README |
 | `dev/` | Engine source, test bots, touch test. The game never loads it |
 
 `levels.js`, `route.js` and `round.js` must not touch the page: the bots run them in node.
@@ -51,6 +53,11 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 - **Badges:** calls won per place (`S.won`, `BADGE_AT`): bronze, silver, gold.
 - **Ruins:** when only lost buildings still burn and nothing else is in danger, the call ends after a few seconds (`this.ruins`).
 - **Three calls to choose from:** after three cleared calls, `board` offers the next story call, an extra one and a tough one with double pay (`extraCall`). The three are in three different places. They are made by `shiftCall`, plus one or two `TWISTS`. Every tough one won makes the next harder (`S.hard`). An offer stays until it is won. `node extra-calls.js` checks that they are fair.
+- **Gas leaks:** `leak: 1` on a call puts a red wheel at the burning building (`L.valves`, `round.valves`). While the gas is on, the flames are blue (`vk` 9 in the flame shader) and water cannot bring them below about a third (`gasOn` in `jetTick`). A tap on the wheel sends a runner (`turnOff`, 2.4 s there); after 25 s one goes unasked, so nobody gets stuck.
+- **Gold helmets:** a call with three stars can be played again, harder (`goldCall`: `h` + 5 and one fixed twist), for a helmet (`S.gold`). The map shows them.
+- **Today's call:** `dailyCall(day)` makes the same call, with the same lent team, for everybody on that date. The first win of the day pays extra; after that it is about the best time (`S.daily`, `S.dailies`). It never changes what the player owns.
+- **Diary for the test:** `S.log` counts days, calls and seconds, and the settings page shows it to grown-ups. It never leaves the device.
+- **In the app:** `APP` in `core.js` is set. Each save also goes to the app, which hands it back as `SAVED` if iOS has cleared the web storage. The arcade button is hidden.
 - **Dispatch:** crew 1 always goes. `dispatchCap` says how many more: one per alarm (`alarms`, from `h`), plus the radio upgrade. `suits` rates each unit for a call and gives the few words on its button. A unit left at home is `null` in `crews` or `bays`, so ids stay the same.
 - **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
 - **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
@@ -87,7 +94,7 @@ In the browser console, `game` gives you the running game: `game.S` (save), `gam
 
 ```bash
 # a full session with real touches on a small phone screen; each part must end with: errors []
-for k in 1 2 3 4 5 6 7 8; do python3 firehouse/dev/touch-test.py $k & done; wait
+for k in 1 2 3 4 5 6 7 8 9; do python3 firehouse/dev/touch-test.py $k & done; wait
 # pictures of any moment, in /tmp/t0.png and so on
 python3 firehouse/dev/shots.py 390 844 "await go(8,'crew:2:2 brush engine',{saw:1});tk(20)"
 ```
@@ -120,5 +127,6 @@ Only for new fire, water or physics behaviour. Sources are `dev/engine/engine.cp
 
 - A gentler mode for a six-year-old: less reading, no losing, slower fires.
 - Read the short briefings aloud.
-- More kinds of call: a boat fire, a school bus rescue, a forest camp at night.
+- An airport chapter: a plane on the runway, burning fuel, many people to get out.
+- Music.
 - Things the rank could bring into the calls themselves, such as the dog riding along.

@@ -75,6 +75,14 @@ with sync_playwright() as p:
     run(5)
     q = J(f"(()=>{{const u=game.round.trucks[0],h=round.jets[{own}].find(j=>!j.win);h.f=1;game.pick&&game.pick(u.id);return game.proj(h.x,h.y+round.jetLen(h)*.25,h.z)}})()")
     touch('touchStart', *q); run(.9); print(J("game.round.ground.filter(u=>u.finger).map(u=>u.type).join()")); shot('roof', q); touch('touchEnd'); bars(1)
+    # blue flames, and the wheel that shuts off the gas
+    start(10)
+    pg.add_style_tag(content='#folk .p:not(.wheel),#folk .hb{display:none!important}')
+    J("begin()")
+    run(5); J("game.round.folk.forEach(f=>f.st='out')"); run(.3)
+    w = J("(()=>{const v=game.round.valves[0];return [v.sx,v.sy]})()")
+    shot('gas', w, 300)
+    pg.evaluate("document.querySelectorAll('style').forEach(e=>/not\\(.wheel/.test(e.textContent)&&e.remove())")
     # the last picture: a stronger hose, stopped when the orange bar is half empty
     start(2)
     J("game.round.start();game.round.me.mul=3;game.tick(1/60)")

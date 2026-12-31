@@ -28,13 +28,12 @@ PLAY='''async (o) => {
   let t=0,want=null,look=0,tgt=null,res=0,out=0,spray=0,dry=0,offT=0,phase=0,log=[],people=0,hold=0,picked=0,who={};
   const u=r.u0;
   while(t<o.max&&g.mode()!='done'){
-    const inside=r.folk.some(f=>f.st=='in'&&f.home==own),busy=r.crews.some(c=>c.rescue);
+    const inside=r.folk.some(f=>f.st=='in'&&f.home==own);
     if(!inside&&!people)people=t;
     if(!out&&t>1&&E.houseLit(b[6])!=2&&r.state[own]!=3)out=t;
     if(r.state[own]==3)break;
     if(E.houseLit(b[6])==0)break;
-    if(inside&&!busy&&o.style!='idle'&&(o.style=='eager'?t>14:t>3)&&t>res){up();const m=badge();tap(m[0]+ga()*4,m[1]+ga()*4);res=t+4}
-    const may=o.style!='idle'&&(!inside||o.style=='eager'&&t>1)&&!busy;
+    const may=o.style!='idle'&&t>(o.style=='eager'?.3:1.5); // the rescue runs by itself
     if(may&&!picked){picked=1;if(o.unit!='u0')mineU()}
     if(may&&(look-=1/60)<=0){
       look=.35+.25*rnd(); // looks again two or three times a second

@@ -717,6 +717,11 @@ function makeUnits() {
       g = add(g);
       const n = Math.min(4, 2 + u.l);
       for (let i = 0; i < n; i++) g.add(fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
+      if (round.folk.length) {
+        // the one who runs in, and the people walking back with them
+        u.rg = add(new T3.Group());
+        for (let i = 0; i < 4; i++) u.rg.add(i ? fireman('#2f7fe0', '#ffd23a') : fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
+      }
       u.sh = add(new T3.Group());
       for (let i = 0; i < n; i++) u.sh.add(shelterModel());
       u.sh.visible = false;
@@ -754,6 +759,26 @@ function hydrants(dt) {
       r.crews.some((c) => c.filling && Math.hypot(c.x - h[0], c.z - h[1]) < 5);
     ringAt(g.ring, h[0], h[1], (L.wild ? 2.9 : 1.9) + (use_ ? ((time * 3) % 1) * 1.2 : 0), mode != 'done');
     if (use_ && Math.random() < dt * 5) chips3(h[0], g.position.y + 1.2, h[1], 2, [0.75, 0.9, 1], 3, 0.2);
+  });
+}
+function runner(u, dt) {
+  const r = u.runner,
+    g = u.rg;
+  g.visible = !!r && !r.at && mode != 'done';
+  if (!g.visible) {
+    if (!r) g.trail = null;
+    return;
+  }
+  // the people follow in the runner's steps
+  const T = (g.trail ??= []);
+  if (!T.length || Math.hypot(T[0][0] - r.x, T[0][1] - r.z) > 0.25) T.unshift([r.x, r.z, r.yaw]);
+  T.length = Math.min(T.length, 24);
+  g.children.forEach((q, i) => {
+    const p = i ? T[Math.min(T.length - 1, i * 5)] : [r.x, r.z, r.yaw];
+    q.visible = !i || (r.back && i <= (r.with || 0));
+    q.position.set(p[0], E.groundAt(p[0], p[1]) + Math.abs(Math.sin(time * 13 + i * 2)) * 0.28, p[1]);
+    q.rotation.y = p[2];
+    q.scale.setScalar(i ? 1.1 : 1.3);
   });
 }
 function vehicles(dt) {
@@ -804,6 +829,7 @@ function vehicles(dt) {
         if (fly) u.chute.position.set(u.x + Math.sin(time * 2) * 0.5, gy(u.x, u.z) + high + 3.2, u.z);
       }
       g.visible = u.st == 'ok' || fly;
+      if (u.rg) runner(u, dt);
       u.sh.visible = sh;
       let d = (u.yaw || 0) - (g.yaw || 0);
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -822,6 +848,7 @@ function vehicles(dt) {
         q.position.set(x, y + high + (u.moving ? Math.abs(Math.sin(time * 11 + i * 2)) * 0.22 : 0), z);
         q.rotation.y = a;
         q.scale.setScalar(1.2);
+        q.visible = i || !u.runner; // one of them is away
         q.arm.rotation.x = u.spray ? 0.55 : u.dig ? Math.sin(time * 16 + i * 1.7) * 0.8 : 0;
       });
       if (u.dig) chips3(u.x, gy(u.x, u.z) + 0.3, u.z, 2, u.sawing ? [0.78, 0.62, 0.38] : [0.32, 0.2, 0.11], u.sawing ? 8 : 5, u.sawing ? 0.2 : 0.3);
@@ -1370,12 +1397,7 @@ const COARSE = matchMedia('(pointer: coarse)').matches,
 // what a new player should do next: { x, y, z, hold }, shown by the hand (and the circle, when it is about holding)
 function coach() {
   if (mode != 'play' || !round.lit || finger) return null;
-  const f = round.folk.find((f) => f.st == 'in' && f.home !== undefined && round.state[f.home] == 2);
-  if (f && (S.jets || 0) < 3 && !round.crews.some((u) => u.rescue || (u.post && u.post.home == f.home))) {
-    const b = L.b[f.home];
-    return { x: b[1], y: E.groundAt(b[1], b[2]) + 2, z: b[2] };
-  }
-  if ((S.jets || 0) < 3 && !round.crews.some((u) => u.rescue)) {
+  if ((S.jets || 0) < 3) {
     const T = round.ground.filter((u) => u.flow && u.st == 'ok');
     for (let i = 0; i < L.b.length; i++) {
       if (!round.jets[i]) continue;
@@ -1486,7 +1508,7 @@ function sightTick(dt) {
   }
   // say what to do, until the player has done it a few times
   if ((S.jets || 0) < 3 && burns && (hintT += dt) > 0.6) {
-    const t = c && !c.hold ? 'People first! Tap the house to send your crew in' : c && c.jet ? (c.win ? 'Hold here. Spray the flames shooting out of the window!' : 'Hold here. Spray the flames shooting out of the roof!') : a && !u.cover ? 'Aim at the big flames shooting out!' : a ? 'Keep going, they are getting smaller!' : '';
+    const t = c && c.jet ? (c.win ? 'Hold here. Spray the flames shooting out of the window!' : 'Hold here. Spray the flames shooting out of the roof!') : a && !u.cover ? 'Aim at the big flames shooting out!' : a ? 'Keep going, they are getting smaller!' : '';
     if (t) {
       hintT = -1.2;
       tell(t, 2);
@@ -1550,7 +1572,7 @@ function bubbleTick(dt) {
 }
 function bestHose(x, z) {
   const r = round,
-    can = (o) => o.flow && o.st == 'ok' && !o.rescue && !o.filling && !o.fillGo && !o.dry && o.water > o.cap * 0.04,
+    can = (o) => o.flow && o.st == 'ok' && !o.filling && !o.fillGo && !o.dry && o.water > o.cap * 0.04,
     far = (o) => Math.hypot(o.x - x, o.z - z) - r.handReach(o),
     u = U();
   if (u && !u.cool && can(u) && far(u) < 2) return u;
@@ -1743,7 +1765,7 @@ function react(ev) {
       Snd.tone(450, 0.12);
     } else if (e.k == 'go') {
       const f = L.folk.reduce((a, f) => a + f.n, 0);
-      tell(f ? `${f} ${f > 1 ? 'people' : 'person'} inside! Send a crew to the door` : 'Put it out before it spreads', 5);
+      tell(f ? `${f} ${f > 1 ? 'people' : 'person'} inside! One of the crew is running in. You spray!` : 'Put it out before it spreads', 5);
     } else if (e.k == 'seen') {
       const P = L.front,
         p = P[0] || L.fires[0];
@@ -2127,24 +2149,30 @@ function finish() {
   const r = round,
     C = r.C,
     night = !!C.shiftNo,
-    old = night ? 0 : S.stars[C.id] || 0,
+    old = night || C.extra ? 0 : S.stars[C.id] || 0,
     bits = r.goals.reduce((a, g, i) => a + (g ? 1 << i : 0), 0),
     fresh_ = bits & ~old,
     nb = (fresh_ & 1) + ((fresh_ >> 1) & 1) + ((fresh_ >> 2) & 1),
     again = old & 1,
     ch0 = chNow();
   let pay_ = again ? Math.round(r.pay / 10) * 5 : r.pay,
-    star$ = night ? 0 : nb * (20 + 6 * C.ch);
+    star$ = night || C.extra ? 0 : nb * (20 + 6 * C.ch);
   if (night) {
     if (r.won) {
       S.shift.k++;
       S.shiftBest = Math.max(S.shiftBest || 0, S.shift.k);
     } else S.shift = null;
+  } else if (C.extra) {
+    if (r.won) S.jobs[C.extra] = undefined; // a new one takes its place
+    if (r.won && C.extra > 1) S.hard = (S.hard || 0) + 1;
   } else S.stars[C.id] = old | bits;
   S.money += pay_ + star$;
+  const xp0 = S.xp;
+  S.xp += callXp(r.won, r.stars, C.extra);
+  const up_ = rankOf(S.xp) > rankOf(xp0) ? RANKS[rankOf(S.xp) - 1] : null;
   save();
   const opened = chNow() > ch0 ? CHAPTERS[chNow() - 1].name : '';
-  after = night ? (r.won ? nightCall() : null) : r.won ? nextCall() : LEVELS[C.id];
+  after = night ? (r.won ? nightCall() : null) : !r.won ? C : boardOpen() ? 'board' : nextCall();
   setTimeout(() => {
     if (mode != 'done') return;
     $('ct').textContent = !r.won
@@ -2174,6 +2202,7 @@ function finish() {
       (r.bonus ? row('Fire out fast', '$' + r.bonus) : '') +
       (r.treePay ? row(r.treesUp + ' trees standing', '$' + r.treePay) : '') +
       (again ? row('Second visit', 'half pay') : '') +
+      (C.extra > 1 && r.won ? row('Double pay', '$' + r.pay / 2) : '') +
       (star$ ? row(`${nb} new star${nb > 1 ? 's' : ''}`, '$' + star$) : '');
     $('news').textContent = opened
       ? `New chapter: ${opened}!`
@@ -2184,6 +2213,8 @@ function finish() {
         : !r.won
           ? 'Clear the first goal to move on'
           : '';
+    $('rank').innerHTML = rankBar(xp0).replace(/button/g, 'div') + (up_ ? `<p class="up">New rank: ${up_[0]}!<small>New at your station: ${up_[2][0].toLowerCase() + up_[2].slice(1)}</small></p>` : '');
+    $('rank').className = '';
     $('next').hidden = !after;
     $('next').textContent = !r.won && !night ? 'Try again' : 'Next call';
     $('card').hidden = false;
@@ -2199,9 +2230,50 @@ function finish() {
         if (k < 1) requestAnimationFrame(go);
       };
     go();
+    // then the bar of the rank fills
+    setTimeout(() => {
+      if (mode != 'done') return;
+      const u = $('rank').querySelector('u'),
+        q = document.createElement('div');
+      q.innerHTML = rankBar().replace(/button/g, 'div');
+      u.style.width = up_ ? '100%' : q.querySelector('u').style.width;
+      if (!up_) return;
+      setTimeout(() => {
+        if (mode != 'done') return;
+        $('rank').querySelector('.rank').replaceWith(q.firstChild);
+        $('rank').className = 'show';
+        [523, 659, 784, 1046].forEach((f, i) => Snd.tone(f, i * 0.09));
+      }, 700);
+    }, 700);
   }, 900);
 }
-const unitCost = (b) => UNITS[b.t].cost.slice(0, b.l).reduce((a, c) => a + c, 0);
+// the three cards of the shop: what you have, and one button for the next thing
+const CARDS = [
+    ['hose', 'Your hose', 'power'],
+    ['crews', 'Crews', 'crew'],
+    ['trucks', 'Trucks', 'engine'],
+  ],
+  card_ = ([t, name, icon], ch) => {
+    const q = nextStep(S, t, ch),
+      shut = q.cost === undefined,
+      can = !shut && S.money >= q.cost,
+      pic = shut ? LOCK : ICON[q.k == 'train' ? 'crew' : q.k == 'jump' ? 'jumpers' : q.k];
+    return (
+      `<section class="track ${t}">${ICON[icon]}<div><h2>${name}</h2><i class="got" role="img" aria-label="${q.n} of ${q.of}"><u style="width:${(q.n / q.of) * 100}%"></u></i></div>` +
+      (q.n >= q.of
+        ? '<p class="all">All done. The best there is!</p>'
+        : `<button data-t="${t}" class="${can ? 'can' : ''}" ${can ? '' : 'aria-disabled="true"'}>${pic}<span><b>${q.name}</b><small>${shut ? '' : q.say}</small></span><em>${shut ? 'Chapter ' + q.open : $$(q.cost)}</em></button>`) +
+      '</section>'
+    );
+  };
+// where the player is on the ladder, and what comes next
+const rankBar = (xp = S.xp) => {
+  const r = rankOf(xp),
+    top = r == RANKS.length,
+    a = rankXp(r),
+    k = top ? 100 : Math.max(3, ((xp - a) / (rankXp(r + 1) - a)) * 100);
+  return `<button class="rank" data-ranks="1"><b class="no">${r}</b><span><b>${RANKS[r - 1][0]}</b><i class="got"><u style="width:${k}%"></u></i></span><small>${top ? 'Top rank!' : 'Next<br>' + RANKS[r][2]}</small></button>`;
+};
 const dots = (l, n) =>
   `<span class="pips" aria-label="Level ${l} of ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</span>`;
 const $$ = (n) => '$' + n.toLocaleString(),
@@ -2218,56 +2290,14 @@ function station() {
   $('hand').setAttribute('hidden', '');
   showBase();
   $('cash').textContent = $$(S.money);
-  const nb = S.bays.length,
-    nr = S.crews.length,
-    tc = TRAIN[S.train - 1],
-    ch = chNow();
-  $('gear').innerHTML =
-    '<h2>Your hose<small>For when you hold the fire</small></h2><div class="hero">' +
-    HERO_ORDER.map((k) => {
-      const g = HERO[k],
-        lv = S.me[k] || 0,
-        cost = g.cost[lv],
-        can = cost !== undefined && S.money >= cost;
-      return `<button data-me="${k}" class="${cost === undefined ? 'max' : can ? 'can' : ''}" ${can ? '' : 'aria-disabled="true"'}>${ICON[k]}<span><b>${g.name}</b><em>${cost === undefined ? 'Best there is' : $$(cost)}</em></span><p>${g.say[Math.min(lv, 2)]} ${dots(lv, 3)}</p></button>`;
-    }).join('') +
-    '</div><h2>Crews of three</h2><div class="rooms">' +
-    [0, 1, 2]
-      .map((i) =>
-        i < nr
-          ? `<button data-r="${i}" style="--c:${UC[i]}">${ICON[S.crews[i]]}<b>${S.crews[i] == 'crew' ? 'Crew' : 'Jumpers'} ${i + 1}</b></button>`
-          : i == nr
-            ? `<button data-w="1" class="empty ${S.money >= ROOMS[i] ? 'can' : ''}"><b>Hire crew ${i + 1}</b><em>${$$(ROOMS[i])}</em></button>`
-            : '<span class="lock"></span>',
-      )
-      .join('') +
-    `</div><button data-tr="1" class="wide ${tc === undefined ? 'max' : S.money >= tc ? 'can' : ''}" ${tc !== undefined && S.money >= tc ? '' : 'aria-disabled="true"'}><span><b>Train every crew</b><em>${tc === undefined ? 'Best there is' : $$(tc)}</em></span>${dots(S.train, 3)}<p>Stronger hoses, faster legs and more digging, for every crew</p></button>` +
-    '<h2>Trucks and aircraft</h2>' +
-    S.bays
-      .map((b, i) => {
-        if (!b) return `<button data-b="${i}" class="empty"><span><b>Empty bay</b><em>Choose a unit</em></span></button>`;
-        const d = UNITS[b.t],
-          up = d.cost[b.l],
-          no = S.bays.slice(0, i).filter(Boolean).length;
-        return `<button data-b="${i}" class="${up && S.money >= up ? 'can' : ''}" style="--c:${VC[no % 6]}">${ICON[b.t]}<span><b>${d.name}</b><em>${up ? 'Upgrade ' + $$(up) : 'Best there is'}</em>${dots(b.l, d.cost.length)}</span></button>`;
-      })
-      .join('') +
-    (nb < BAYS.length
-      ? `<button data-n="1" class="empty ${S.money >= BAYS[nb] ? 'can' : ''}"><span><b>Build a bay</b><em>${$$(BAYS[nb])}</em></span></button>`
-      : '') +
-    '<h2>Station gear</h2>' +
-    GEAR_ORDER.map((k) => {
-      const g = GEAR[k],
-        lv = S.kit[k] || 0,
-        cost = g.cost[lv],
-        shut = !lv && g.open > ch,
-        can = !shut && cost !== undefined && S.money >= cost;
-      return `<button data-g="${k}" class="${shut ? 'shut' : cost === undefined ? 'max' : can ? 'can' : ''}" ${can ? '' : 'aria-disabled="true"'}>${shut ? LOCK : ICON[k]}<span><b>${g.name}</b><em>${shut ? 'Opens in chapter ' + g.open : cost === undefined ? 'Got it' : $$(cost)}</em></span><p>${g.say[Math.min(lv, g.say.length - 1)]}${g.cost.length > 1 ? ' ' + dots(lv, g.cost.length) : ''}</p></button>`;
-    }).join('');
+  const ch = chNow();
+  $('gear').innerHTML = rankBar() + CARDS.map((c) => card_(c, ch)).join('');
   const c = nextCall(),
     need = ch < 5 ? CHAPTERS[ch].stars - total() : 0,
     gate = ch < 5 && !LEVELS.some((C) => callOpen(C) && !(S.stars[C.id] & 1));
-  $('answer').innerHTML = c
+  $('answer').innerHTML = boardOpen()
+    ? 'Answer a call<small>3 calls are waiting</small>'
+    : c
     ? `Answer the call<small>${gate ? `${need} more star${need > 1 ? 's' : ''} to open ${CHAPTERS[ch].name}` : `Chapter ${c.ch}: ${c.name}`}</small>`
     : 'Night shift<small>Every star is yours</small>';
   $('calls').innerHTML = `${star(1)}<span>${total()}/75</span><small>All calls</small>`;
@@ -2309,6 +2339,7 @@ function brief(C) {
     f = C.folk ? (C.folk.own || 0) + (C.folk.near || 0) + (C.folk.lost || 0) : 0,
     n = C.homes.length - (C.burn || 0),
     facts = [
+      C.less ? 'one unit less' : '',
       C.burn ? `${C.burn > 1 ? C.burn + ' buildings' : '1 building'} already burning` : '',
       n + (n > 1 ? ' buildings to protect' : ' home to protect'),
       f ? `${f} ${f > 1 ? 'people' : 'person'} ${C.folk.lost ? 'to find' : 'inside'}` : '',
@@ -2327,11 +2358,9 @@ function brief(C) {
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `Chapter ${C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `${C.extra ? 'Extra call' : 'Chapter ' + C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
-  $('sheet').dataset.i = '';
-  $('sheet').dataset.room = '';
   // the same call again: the same units. Otherwise choose anew, unless everybody fits anyway
   const all = ready_(C),
     cap = dispatchCap(C, S.kit),
@@ -2374,40 +2403,38 @@ function dispatch(C) {
     `</div>${all.length ? (all.length <= cap ? '<p>There is room for everybody.</p>' : `<p>This fire is big enough for ${cap === 1 ? 'one more unit' : cap + ' more units'}.</p>`) : '<p>Only crew 1 works here so far. Buy more units at the station.</p>'}` +
     `<button class="go${left ? ' pick' : ''}" data-go="1">${left ? `Pick ${left} more<small>or tap here and we choose</small>` : 'Go!'}</button>`;
 }
-// one bay up close: choose what goes in, make it better, or trade it back for all of its money
-function sheet(i, room) {
-  const b = room ? { t: S.crews[i], l: S.train } : S.bays[i],
-    ch = chNow();
-  let h = '';
-  if (!b)
-    h =
-      `<h2>What goes in this bay?</h2><div class="list">` +
-      UNIT_ORDER.map((t) => {
-        const d = UNITS[t],
-          shut = d.open > ch,
-          can = !shut && S.money >= d.cost[0];
-        return `<button data-buy="${t}" ${can ? '' : 'aria-disabled="true"'} class="${can ? 'can' : ''}">${shut ? LOCK : ICON[t]}<span><b>${d.name}</b><em>${shut ? 'Chapter ' + d.open : $$(d.cost[0])}</em></span><p>${d.say}</p></button>`;
-      }).join('') +
-      '</div>';
-  else {
-    const d = UNITS[b.t],
-      l = b.l,
-      up = room ? undefined : d.cost[l],
-      more = room ? l < 3 : up,
-      at = (k, q) => (Array.isArray(d[k]) ? d[k][Math.min(q, d[k].length - 1)] : d[k]),
-      row = (n, k, u) =>
-        d[k] === undefined
-          ? ''
-          : `<li><span>${n}</span><b>${at(k, l - 1)}${u}${more && at(k, l) != at(k, l - 1) ? ` <i>&rarr; ${at(k, l)}${u}</i>` : ''}</b></li>`,
-      J = UNITS.jumpers,
-      jc = J.cost[0];
-    h = `<h2>${d.name}</h2>${dots(l, room ? 3 : d.cost.length)}<p>${d.say}</p><ul>${row('Water', 'cap', ' L') + (d.kind == 'heli' ? row('Bucket', 'kg', ' L') : '') + row('Hose power', 'flow', ' L/s') + row('Reach', 'reach', ' m') + row('Digging', 'dig', ' m') + (d.cool ? row('Back in', 'cool', ' s') : row('Speed', 'v', ' m/s')) + (d.kind == 'plane' ? row('Line', 'len', ' m') : '')}</ul>${room && more ? '<p>Train every crew to get the gold numbers.</p>' : ''}${up ? `<button class="go" data-up="${i}" ${S.money >= up ? '' : 'aria-disabled="true"'}>Upgrade ${$$(up)}</button>` : ''}${room ? (b.t == 'crew' ? (J.open > ch ? `<p>Can become smokejumpers in chapter ${J.open}.</p>` : `<button class="go" data-jump="${i}" ${S.money >= jc ? '' : 'aria-disabled="true"'}>Make them smokejumpers ${$$(jc)}<small>${J.say}</small></button>`) : `<button class="sell" data-crew="${i}">Back to a hose crew for ${$$(jc)}</button>`) : `<button class="sell" data-sell="${i}">Trade back for ${$$(unitCost(b))}</button>`}`;
-  }
+// ---------- which call? the next one of the story, an extra one, or a tough one ----------
+const boardOpen = () => LEVELS.filter((C) => S.stars[C.id] & 1).length >= 3 || (S.skip || 1) > 1,
+  extra = (l) => {
+    S.jobs ??= {};
+    S.jobs[l] ??= (Math.random() * 99999) | 0;
+    const c = nextCall();
+    return extraCall(l, c && !S.stars[c.id] ? c.h : LEVELS[chNow() * 5 - 1].h, S.jobs[l], S.hard || 0);
+  };
+let offers = [];
+function board() {
+  offers = [nextCall() || nightCall(), extra(1), extra(2)];
+  save();
+  const small = (C) => (C.extra ? C.twists.join(' + ') : C.shiftNo ? 'Night shift, call ' + C.shiftNo : C.say),
+    pays = (C) => (C.extra ? (C.extra > 1 ? 'Double pay' : '') : C.shiftNo ? 'Best ' + (S.shiftBest || 0) : starN(S.stars[C.id] || 0));
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${room ? 'Crew' : 'Bay'} ${i + 1}">${h}<button class="sell" data-close="1">Close</button></div>`;
+    '<div role="dialog" aria-label="Which call?" class="board"><h2>Which call?</h2>' +
+    offers
+      .map((C, i) => `<button data-offer="${i}" class="l${C.extra || 0}"><i>${KICON[C.kind]}</i><span><b>${C.name}</b><small>${small(C)}</small></span><em>${pays(C)}</em></button>`)
+      .join('') +
+    '<button class="sell" data-close="1">Back</button></div>';
   $('sheet').hidden = false;
-  $('sheet').dataset.i = i;
-  $('sheet').dataset.room = room ? 1 : '';
+}
+// every rank and what it brings
+function ranks() {
+  const r = rankOf(S.xp);
+  $('sheet').innerHTML =
+    '<div role="dialog" aria-label="Ranks" class="ranks"><h2>Your ranks</h2><p>Every call you answer counts, won or lost.</p><ol>' +
+    RANKS.map((q, i) => `<li class="${i < r ? 'on' : i == r ? 'next' : ''}"><b class="no">${i + 1}</b><span>${q[0]}</span><small>${q[2] || 'You start here'}</small></li>`).join('') +
+    '</ol><button class="sell" data-close="1">Close</button></div>';
+  $('sheet').hidden = false;
+  const n = $('sheet').querySelector('.next');
+  if (n) n.scrollIntoView({ block: 'center' });
 }
 // ---------- a few pictures before a call that brings something new ----------
 let introN = 0,
@@ -2465,9 +2492,7 @@ const redraw = () => {
   $('gear').scrollTop = top;
 };
 $('sheet').onclick = (e) => {
-  const b = e.target.closest('button'),
-    i = +$('sheet').dataset.i,
-    room = !!$('sheet').dataset.room;
+  const b = e.target.closest('button');
   if (!b) {
     if (e.target == $('sheet')) $('sheet').hidden = true;
     return;
@@ -2477,6 +2502,7 @@ $('sheet').onclick = (e) => {
     $('sheet').hidden = true;
     return;
   }
+  if (D.offer) return brief(offers[+D.offer]);
   if (D.how) {
     introP = pages($('sheet').call);
     return intro($('sheet').call, 0);
@@ -2531,63 +2557,21 @@ $('sheet').onclick = (e) => {
     dispatch($('sheet').call);
     return;
   }
-  if (D.buy) {
-    if (UNITS[D.buy].open > chNow() || !pay(UNITS[D.buy].cost[0])) return no_();
-    S.bays[i] = { t: D.buy, l: 1 };
-  } else if (D.jump) {
-    if (!pay(UNITS.jumpers.cost[0])) return;
-    S.crews[i] = 'jumpers';
-  } else if (D.crew) {
-    S.money += UNITS.jumpers.cost[0];
-    S.crews[i] = 'crew';
-    Snd.tone(420);
-  } else if (D.up) {
-    const q = S.bays[i];
-    if (!pay(UNITS[q.t].cost[q.l])) return;
-    q.l++;
-    redraw();
-    sheet(i);
-    return;
-  } else if (D.sell) {
-    S.money += unitCost(S.bays[i]);
-    S.bays[i] = null;
-    Snd.tone(420);
-  }
-  redraw();
 };
 $('gear').onclick = (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const D = b.dataset;
-  if (D.b !== undefined) {
-    sheet(+D.b);
-    return;
-  }
-  if (D.r !== undefined) {
-    sheet(+D.r, true);
-    return;
-  }
-  if (D.me) {
-    if (!pay(HERO[D.me].cost[S.me[D.me] || 0])) return;
-    S.me[D.me] = (S.me[D.me] || 0) + 1;
-  } else if (D.w) {
-    if (!pay(ROOMS[S.crews.length])) return;
-    S.crews.push('crew');
-  } else if (D.tr) {
-    if (!pay(TRAIN[S.train - 1])) return;
-    S.train++;
-  } else if (D.n) {
-    if (!pay(BAYS[S.bays.length])) return;
-    S.bays.push(null);
-  } else {
-    const k = D.g,
-      lv = S.kit[k] || 0;
-    if ((!lv && GEAR[k].open > chNow()) || !pay(GEAR[k].cost[lv])) return;
-    S.kit[k] = lv + 1;
-  }
+  if (D.ranks) return ranks();
+  const q = D.t && nextStep(S, D.t, chNow());
+  if (!q || !pay(q.cost)) return;
+  takeStep(S, q);
   redraw();
+  $('gear')
+    .querySelector('.' + D.t)
+    .classList.add('new');
 };
-$('answer').onclick = () => brief(nextCall() || nightCall());
+$('answer').onclick = () => (boardOpen() ? board() : brief(nextCall() || nightCall()));
 $('calls').onclick = map;
 $('home').onclick = station;
 $('back').onclick = () => {
@@ -2597,7 +2581,8 @@ $('back').onclick = () => {
 $('next').onclick = () => {
   const C = after;
   station();
-  if (C) brief(C);
+  if (C == 'board') board();
+  else if (C) brief(C);
 };
 $('map').onclick = (e) => {
   const b = e.target.closest('button');
@@ -2783,10 +2768,10 @@ const lift = (e) => {
   } else if (ok && f && !f.moved) {
     const g = aimAt(f);
     if (g) {
-      const help = round.folk.find((p) => p.st == 'in' && p.sx !== undefined && Math.hypot(p.sx - f[0], p.sy - f[1]) < 24),
-        q = help && help.home === undefined ? [help.x, help.z] : clampQ(g),
+      const help = round.folk.find((p) => p.st == 'in' && p.home === undefined && p.sx !== undefined && Math.hypot(p.sx - f[0], p.sy - f[1]) < 24),
+        q = help ? [help.x, help.z] : clampQ(g),
         u = U(),
-        home = help ? (help.home ?? -1) : g[3] === undefined ? -1 : L.b.findIndex((b) => b[6] == g[3]),
+        home = help ? -1 : g[3] === undefined ? -1 : L.b.findIndex((b) => b[6] == g[3]),
         other =
           home < 0 &&
           round.ground.find(
@@ -2794,7 +2779,7 @@ const lift = (e) => {
           ),
         ids = sel(),
         hot = (() => {
-          if ((help && u.kind == 'crew') || (help && home < 0)) return null;
+          if (help) return null;
           const t = fireAt(f);
           if (home >= 0 && (!t || t.px > 13)) {
             const b = round.targets.find((t) => t.k == 2 && t.i == home);
@@ -2803,7 +2788,6 @@ const lift = (e) => {
           return t;
         })(),
         busyAt = !!hot,
-        inside_ = home >= 0 && u.kind == 'crew' && round.folk.some((f) => f.st == 'in' && f.home == home),
         mine = was && (home < 0 || (u.post && u.post.home == home));
       if (mine && !group) tell('Drag it to change it', 2.5);
       else if (other && !u.cool && !busyAt && !group) pick(other.id);
@@ -2816,7 +2800,7 @@ const lift = (e) => {
         const now = round.lit && (home < 0 || hot) && (round.redirect(unit, { x: a[0], z: a[1] }) || round.pass(unit, a, a));
         pop(now ? 'On its way' : 'Next drop goes here', a[0], 5, a[1]);
         Snd.tone(420);
-      } else if (hot && u.flow && !inside_) {
+      } else if (hot && u.flow) {
         begin();
         S['used_' + v] = 1;
         let n = 0;
@@ -2933,6 +2917,7 @@ function tick(dt) {
   if (!round) {
     time += dt;
     if (bp.chop) bp.chop.r.rotation.y = time * 0.6;
+    baseTick(calm ? 0 : time);
     return;
   }
   for (const f of round.lit || !round.seen ? [] : L.front)

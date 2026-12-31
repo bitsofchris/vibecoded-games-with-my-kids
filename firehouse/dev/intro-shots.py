@@ -56,10 +56,12 @@ with sync_playwright() as p:
 
     start(2)
     pg.tap('[data-t=u0]', force=True)
-    J("game.round.start();game.tick(1/60)")
     bars = lambda v: J(f"document.querySelector('#folk').style.setProperty('--bars','{v}');document.querySelectorAll('.hb').forEach(e=>e.style.opacity={v})")
-    bars(0); run(1.5); shot('people', J(house))
-    h = J(house); touch('touchStart', *h); touch('touchEnd'); run(11)
+    bars(0)
+    h = J(house); touch('touchStart', *h); touch('touchEnd')
+    # the runner on the way in
+    J("(()=>{const b=game.L.b.find(b=>b.own);for(let i=0;i<1800;i++){game.tick(1/60);const r=game.round.u0.runner;if(r&&!r.back&&Math.hypot(r.x-b[1],r.z-b[2]-b[4]/2)<3.6)break}game.draw()})()")
+    shot('people', J(house)); run(8)
     own = 'game.L.b.findIndex(b=>b.own)'
     spot = f'game.round.bigJet(game.round.u0,{own})'
     q = J(f'(()=>{{const h={spot};return game.proj(h.x,h.y+round.jetLen(h)*.2,h.z)}})()')

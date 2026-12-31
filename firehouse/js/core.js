@@ -11,7 +11,7 @@ let E,
   sound = true,
   slow = false,
   S = null;
-const fresh = () => ({ money: 0, crews: ['crew'], train: 1, bays: [null], kit: {}, me: {}, stars: {}, skip: 1, shift: null, shiftBest: 0 });
+const fresh = () => ({ money: 0, crews: ['crew'], train: 1, bays: [null], kit: {}, me: {}, stars: {}, skip: 1, shift: null, shiftBest: 0, xp: 0 });
 S = fresh();
 try {
   sound = localStorage.getItem('firehouse.sound') !== '0';
@@ -23,7 +23,7 @@ try {
     v3 = G(3),
     v2 = G(2),
     v1 = G(1);
-  if (v4) S = { ...S, ...v4 };
+  if (v4) S = upgradeRank({ ...S, xp: undefined, ...v4 });
   else {
     const o = v3 || (v2 ? upgradeBays(v2) : v1 ? upgradeBays(upgradeSave(v1)) : null);
     if (o) S = { ...S, ...upgradeCampaign(o) };

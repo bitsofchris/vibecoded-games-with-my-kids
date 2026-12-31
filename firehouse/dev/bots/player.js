@@ -74,7 +74,7 @@ self.playRound = (E, C, st, how, seed = 1) => {
     const free = (u) => u.st == 'ok' || u.st == 'plane';
     // people first
     for (const f of r.folk
-      .filter((f) => f.st == 'in')
+      .filter((f) => f.st == 'in' && f.home === undefined) // the others are fetched without asking
       .sort((a, b) => a.air - b.air || (b.home !== undefined && L.b[b.home].own) - (a.home !== undefined && L.b[a.home].own))) {
       const D = r.door(f),
         on = (u) =>
@@ -83,7 +83,7 @@ self.playRound = (E, C, st, how, seed = 1) => {
       if (f.home !== undefined && !L.b[f.home].own && !r.lit) continue;
       const c = [...r.crews, ...(f.home === undefined ? r.trucks.filter((t) => t.off && t.flow) : [])]
         .filter(
-          (u) => free(u) && !u.rescue && !r.folk.some((o) => o != f && o.st == 'in' && u.post && u.post.home === o.home && o.home !== undefined),
+          (u) => free(u) && !r.folk.some((o) => o != f && o.st == 'in' && u.post && u.post.home === o.home && o.home !== undefined),
         )
         .sort((a, b) => (a.st == 'plane' ? 0 : Math.hypot(a.x - D[0], a.z - D[1])) - (b.st == 'plane' ? 0 : Math.hypot(b.x - D[0], b.z - D[1])))[0];
       if (c) {
@@ -115,13 +115,13 @@ self.playRound = (E, C, st, how, seed = 1) => {
     if (SLOP && rnd() < SLOP) {
       const u = r.units[(rnd() * r.units.length) | 0],
         l = L.b.map((b, i) => i).filter((i) => r.state[i] != 3);
-      if (u && u.kind != 'plane' && u.kind != 'dozer' && !u.rescue && l.length && (u.cool || free(u)) && !(u.jobs && u.jobs[0] && u.jobs[0].digs))
+      if (u && u.kind != 'plane' && u.kind != 'dozer' && l.length && (u.cool || free(u)) && !(u.jobs && u.jobs[0] && u.jobs[0].digs))
         r.send(u.id, { home: l[(rnd() * l.length) | 0] });
       return 1;
     }
     const N = (i) => r.units.filter((o) => o.post && o.post.home == i && !o.tender).length;
     for (const u of r.units) {
-      if (u.kind == 'plane' || u.kind == 'dozer' || u.tender || (!u.cool && !free(u)) || u.rescue) continue;
+      if (u.kind == 'plane' || u.kind == 'dozer' || u.tender || (!u.cool && !free(u))) continue;
       if (u.jobs && u.jobs[0] && u.jobs[0].digs) continue;
       const cur = u.post && u.post.home,
         list = R.filter((k) => (r.lit ? k[1] < 26 : 1)).sort((a, b) => a[1] + N(a[0]) * 8 - (b[1] + N(b[0]) * 8));
@@ -146,7 +146,7 @@ self.playRound = (E, C, st, how, seed = 1) => {
       let b = null,
         bs = 26;
       for (const u of r.ground)
-        if (u.flow && !u.tender && u.st == 'ok' && !u.cmd && !u.rescue && u.water > u.cap * 0.2)
+        if (u.flow && !u.tender && u.st == 'ok' && !u.cmd && u.water > u.cap * 0.2)
           for (const t of F) {
             const d = Math.hypot(t.x - u.x, t.z - u.z) + t.hd * 0.8 - (t.k == 2 ? 8 : 0);
             if (d < bs) (bs = d), (b = [u, t]);
@@ -175,7 +175,7 @@ self.playRound = (E, C, st, how, seed = 1) => {
       let b = null,
         bs = 1e9;
       for (const u of r.ground) {
-        if (!u.flow || u.st != 'ok' || u.rescue || u.filling || u.fillGo || u.dry || u.water < u.cap * 0.05) continue;
+        if (!u.flow || u.st != 'ok' || u.filling || u.fillGo || u.dry || u.water < u.cap * 0.05) continue;
         for (const t of F) {
           const d = Math.hypot(t.x - u.x, t.z - u.z),
             s = t.hd + Math.max(0, d - r.handReach(u) * 0.95) * 3 - (t.k == 2 ? (t.own ? 0 : 12) : 0) - u.flow * 0.15;

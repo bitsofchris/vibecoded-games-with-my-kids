@@ -2,7 +2,7 @@ let AUTO = self.AUTO_ || 0.25;
 const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
 const LOSE = self.LOSE_ || 74; // seconds until a house is lost when nobody sprays it, at full fire
-const KNOCK = self.KNOCK_ || 7; // seconds a first crew needs to put out the biggest flames of one window
+const KNOCK = self.KNOCK_ || 8; // seconds a first crew needs to put out the biggest flames of one window
 const SOAK = self.SOAK_ || 95; // kg of water from the others (crews on their own, trucks, helicopters) that do the same
 const GRIP = self.GRIP_ || [0.48, 0.26]; // how much of the player's water does its work on the ground, crew and truck: lower = slower to soak and to put out
 const BIG = self.BIG_ || 0.8; // how much tall flames hold the player's water back
@@ -315,15 +315,8 @@ self.Round = class {
         if (!c.to) u.cmd = null;
         return;
       }
-      const f = this.need(u),
-        q = f ? this.door(f) : s;
-      if (f) u.rescue = f;
-      const j = this.order(u.id, 'go', [q]);
-      if (j) {
-        j.auto = true;
-        j.cmd = true;
-        j.rescue = !!f;
-      }
+      const j = this.order(u.id, 'go', [s]);
+      if (j) j.auto = j.cmd = true;
       return;
     }
     const d = Math.hypot(c.x - u.x, c.z - u.z);
@@ -391,8 +384,11 @@ self.Round = class {
       return [30 + s * (2.2 - (k >> 1) * 0.9), Math.max(this.A[1] + 1, Math.min(this.A[3] - 1, b[2] + (k % 2 ? 1 : -1) * ((k + 1) >> 1) * 2.1))];
     }
     if (this.city) return [30, b[2] + ((k + 1) >> 1) * (k % 2 ? 1 : -1) * 5];
-    const side = (k % 2 ? 1 : -1) * ((k + 1) >> 1) * 2.7,
-      d = Math.hypot(b[3], b[4]) / 2 + (u.kind == 'truck' ? 3.4 : 1.5) - Math.min(2, Math.abs(side) * 0.18);
+    const side = (k % 2 ? 1 : -1) * ((k + 1) >> 1) * 2.7;
+    // the house itself burns: in front of it, where the flames come out and where the player sees them
+    if (this.state[P.home] == 2)
+      return this.outside([Math.max(this.A[0] + 1, Math.min(this.A[2] - 1, b[1] + side)), Math.min(this.A[3] - 1, b[2] + b[4] / 2 + (u.kind == 'truck' ? 6 : 3))], m);
+    const d = Math.hypot(b[3], b[4]) / 2 + (u.kind == 'truck' ? 3.4 : 1.5) - Math.min(2, Math.abs(side) * 0.18);
     return this.outside(
       [
         Math.max(this.A[0] + 1, Math.min(this.A[2] - 1, b[1] - wx * d - wz * side)),
@@ -1386,7 +1382,7 @@ self.Round = class {
       }
       return;
     }
-    const q = E.heatAt(u.x, u.z) * (u.rescue ? 0.35 : 1),
+    const q = E.heatAt(u.x, u.z),
       burn = u.jobs[0] && u.jobs[0].act == 'burn' && u.at ? 2.6 : 1;
     u.q = q;
     if (u.st == 'shelter') {
@@ -1426,7 +1422,6 @@ self.Round = class {
     }
     if (u.heat < 0.1) u.said = false;
     if (u.heat >= 1) {
-      u.rescue = null;
       this.trap++;
       u.st = 'shelter';
       u.t = 0;
@@ -1462,8 +1457,8 @@ self.Round = class {
               const k = Math.min(l, 2) / l,
                 x = u.x + (w[0] - u.x) * k,
                 z = u.z + (w[1] - u.z) * k,
-                h = E.heatAt(x, z) * (u.rescue ? 0.5 : 1);
-              if ((h > u.tol * 0.95 || (E.cellLit(x, z) && !u.rescue)) && h > q) {
+                h = E.heatAt(x, z);
+              if ((h > u.tol * 0.95 || E.cellLit(x, z)) && h > q) {
                 u.stop = (u.stop || 0) + dt;
                 if (u.stop > 0.3) {
                   u.stop = 0;
@@ -1509,7 +1504,7 @@ self.Round = class {
         this.flee(u.id);
         return;
       }
-      if (!j && u.kind == 'crew' && this.lit && !u.rescue && q > u.tol * 0.6 && this.cooler(u, dt, go)) return;
+      if (!j && u.kind == 'crew' && this.lit && q > u.tol * 0.6 && this.cooler(u, dt, go)) return;
       if (!j && u.kind == 'crew') this.crewThink(u, dt);
       j = u.jobs[0];
       if (!j) return;
@@ -1530,7 +1525,7 @@ self.Round = class {
         this.fight(u, u.cmd);
         return;
       }
-      if (j.act == 'go' && !j.cmd && !j.rescue && u.kind == 'crew' && this.lit && (u.think -= dt) <= 0) {
+      if (j.act == 'go' && !j.cmd && u.kind == 'crew' && this.lit && (u.think -= dt) <= 0) {
         u.think = 0.5;
         const t = this.choose(u);
         if (t && Math.hypot(t.x - u.x, t.z - u.z) < u.reach + 7) {
@@ -1640,20 +1635,55 @@ self.Round = class {
     const b = this.L.b[f.home];
     return this.city ? [b[1] + (b[1] > 30 ? -1 : 1) * (b[3] / 2 + 1.1), b[2]] : [b[1], b[2] + b[4] / 2 + 1.3];
   }
-  // who should this unit fetch? the people at its post; without orders, anybody close by
-  need(u) {
-    let b = null,
-      d = 1e9;
-    for (const f of this.folk) {
-      if (f.st != 'in') continue;
-      const q = this.door(f),
-        e = Math.hypot(q[0] - u.x, q[1] - u.z),
-        P = u.post,
-        mine = P ? (P.home !== undefined ? P.home === f.home : Math.hypot(P.x - q[0], P.z - q[1]) < 7) : e < (this.lit ? 13 : 9);
-      if (mine && e < d && !this.crews.some((o) => o != u && o.rescue == f && o.st == 'ok' && Math.hypot(q[0] - o.x, q[1] - o.z) < e))
-        (d = e), (b = f);
+  // ---------- rescue: one of the crew runs in by itself, the others keep spraying. The player never has to ask ----------
+  // who next? buildings on fire first, then whoever has the least air. Lost people only when the crew comes close: finding them is the job
+  next(u) {
+    const s = (f) => (f.home === undefined ? 1 : this.state[f.home] ? 0 : 2) + f.air;
+    return this.folk
+      .filter(
+        (f) =>
+          f.st == 'in' &&
+          !this.crews.some((o) => o.runner && o.runner.f == f && !o.runner.back) &&
+          (f.home !== undefined ? this.state[f.home] || this.lit : Math.hypot(f.x - u.x, f.z - u.z) < 22),
+      )
+      .sort((a, b) => s(a) - s(b))[0];
+  }
+  runTick(dt) {
+    for (const u of this.crews) {
+      let r = u.runner;
+      if (!r) {
+        const f = u.st == 'ok' && this.next(u);
+        if (!f) continue;
+        r = u.runner = { f, x: u.x, z: u.z, yaw: u.yaw || 0, way: null, back: false, at: false };
+      }
+      if (!r.back && r.f.st != 'in') (r.back = true), (r.way = null), (r.at = false);
+      if (r.at) continue; // inside, see folkTick
+      if (r.back) {
+        const d = Math.hypot(u.x - r.x, u.z - r.z);
+        if (d < 1.8 || u.st == 'lost') {
+          u.runner = null;
+          continue;
+        }
+        if (r.way && (!r.way.length || Math.hypot(r.way[r.way.length - 1][0] - u.x, r.way[r.way.length - 1][1] - u.z) > 4)) r.way = null; // the crew moved on
+      }
+      const to = r.back ? [u.x, u.z] : this.door(r.f);
+      if (!r.way) r.way = [...(route(this, r.x, r.z, to[0], to[1], false) || []), to];
+      let step = Math.max(6.5, u.v * 1.25) * dt;
+      while (step > 0 && r.way.length) {
+        const [x, z] = r.way[0],
+          d = Math.hypot(x - r.x, z - r.z);
+        if (d <= step) {
+          (r.x = x), (r.z = z), (step -= d);
+          r.way.shift();
+        } else {
+          r.yaw = Math.atan2(r.x - x, r.z - z);
+          r.x += ((x - r.x) / d) * step;
+          r.z += ((z - r.z) / d) * step;
+          step = 0;
+        }
+      }
+      if (!r.way.length && !r.back) r.at = true;
     }
-    return b;
   }
   folkTick(dt, ev) {
     const E = this.E;
@@ -1682,19 +1712,18 @@ self.Round = class {
         ev.push({ k: 'folkhurt', f });
         continue;
       }
-      const near = this.ground.filter(
-        (u) =>
-          u.st == 'ok' &&
-          (u.kind == 'crew' ? !(u.jobs[0] && u.jobs[0].digs) : !b && u.kind == 'truck' && u.off) &&
-          Math.hypot(u.x - q[0], u.z - q[1]) < (u.kind == 'crew' ? 2.2 : 4.2),
-      );
+      // somebody is with them: a runner, or a brush truck for people lost outdoors
+      const near = [
+        ...this.crews.filter((u) => u.runner && u.runner.at && u.runner.f == f),
+        ...(b ? [] : this.trucks.filter((u) => u.st == 'ok' && u.off && Math.hypot(u.x - q[0], u.z - q[1]) < 4.2)),
+      ];
       f.by = near[0] || null;
       if (near.length) {
         f.p += (dt / (f.n * 1.5 + 0.6)) * Math.min(2, near.length);
         if (f.p >= 1) {
           f.st = 'out';
           this.saves += f.n;
-          for (const u of near) if (u.rescue == f) (u.rescue = null), (u.think = 0);
+          for (const u of near) if (u.runner && u.runner.f == f) u.runner.with = f.n; // they walk back together
           ev.push({ k: 'folkout', f });
         }
       } else f.p = Math.max(0, f.p - dt * 0.2);
@@ -1715,20 +1744,6 @@ self.Round = class {
     if ((u.think -= dt) > 0) return;
     u.think = 0.45;
     u.mark = null;
-    const f = this.need(u);
-    if (f) {
-      const q = this.door(f);
-      u.rescue = f;
-      if (Math.hypot(q[0] - u.x, q[1] - u.z) > 1.6) {
-        const j = this.order(u.id, 'go', [q]);
-        if (j) {
-          j.auto = true;
-          j.rescue = true;
-        }
-      } else u.think = 0.2;
-      return;
-    }
-    u.rescue = null;
     if (this.lit) {
       const t = this.choose(u);
       if (t && this.E.heatAt(t.x, t.z) < u.tol * 5) {
@@ -2334,7 +2349,7 @@ self.Round = class {
       ev.push({ k: 'wind' });
     }
     if (this.lit && (this.eye = (this.eye || 0) + 1) % 10 == 1) this.look3();
-    if (this.folk.length) this.folkTick(dt, ev);
+    if (this.folk.length) this.runTick(dt), this.folkTick(dt, ev);
     if (this.tanks0 && this.eye % 30 == 0) {
       const n = L.gasAt.filter((g) => !E.propAlive(g[2])).length;
       this.boom = n;
@@ -2611,6 +2626,17 @@ self.Round = class {
         (alive ? this.early : 0) -
         this.fee,
     );
+    if (this.C.pays) {
+      const k = this.C.pays / this.C.extra,
+        r5 = (v) => Math.round((v * k) / 5) * 5;
+      for (const b of this.bill) b.pay = r5(b.pay);
+      for (const q of ['treePay', 'bonus', 'ready', 'folkPay', 'tankPay', 'callPay', 'early', 'fee']) this[q] = r5(this[q] || 0);
+      this.pay = Math.max(
+        0,
+        this.bill.reduce((a, b) => a + b.pay, 0) + this.treePay + this.bonus + this.ready + this.folkPay + this.tankPay + this.callPay + (alive ? this.early : 0) - this.fee,
+      );
+      if (won && this.C.extra > 1) this.pay *= 2; // double pay
+    }
     this.goals = (this.C.goals || [['half'], ['all'], ['calm']]).map((g) => this.goalMet(g));
     this.won = this.goals[0];
     this.stars = this.goals.filter(Boolean).length;

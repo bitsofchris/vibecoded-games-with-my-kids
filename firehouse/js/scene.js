@@ -1392,8 +1392,168 @@ function buildBase() {
       g.add(f);
       bp['f' + k] = f;
     });
+  // ---------- what each rank brings ----------
+  const ball = (g, r, x, y, z, c, sy = 1) => {
+      const m = mesh(new T3.SphereGeometry(r, 14, 10), P(c));
+      m.position.set(x, y, z);
+      m.scale.y = sy;
+      g.add(m);
+      return m;
+    },
+    animal = (g, x, z, k, c, c2, turn) => {
+      const a = new T3.Group();
+      box(a, 0.62, 0.55, 1.25, 0, 0.75, 0, c);
+      box(a, 0.55, 0.55, 0.55, 0, 1.25, -0.75, c);
+      box(a, 0.3, 0.24, 0.3, 0, 1.12, -1.1, c2);
+      for (const i of [-1, 1]) {
+        box(a, 0.14, 0.34, 0.12, i * 0.24, 1.6, -0.68, c2);
+        for (const j of [-0.45, 0.45]) box(a, 0.16, 0.5, 0.16, i * 0.2, 0.25, j, c);
+      }
+      a.tail = box(a, 0.12, 0.6, 0.12, 0, 1.2, 0.66, c2);
+      a.position.set(x, 0.08, z);
+      a.rotation.y = turn;
+      a.scale.setScalar(k);
+      g.add(a);
+      g.animal = a;
+      return a;
+    };
+  G('flag', (g) => {
+    cyl(g, 0.09, 0.09, 7, -8.6, 3.5, 5.4, '#e8e2d8', 8);
+    g.flag = box(g, 2.2, 1.3, 0.07, -7.4, 6.2, 5.4, '#d02a1c');
+    ball(g, 0.2, -8.6, 7.1, 5.4, '#ffb81c');
+  });
+  G('dog', (g) => {
+    const d = animal(g, 2.6, 9.4, 1.15, '#ffffff', '#1d1a1a', 2.5);
+    for (const [x, y, z] of [[0.32, 0.8, 0.2], [0.32, 0.9, -0.3], [-0.32, 0.75, 0.3], [0.1, 1.04, 0.3], [-0.12, 1.04, -0.1], [0.28, 1.3, -0.7]]) box(d, 0.1, 0.17, 0.17, x, y, z, '#1d1a1a');
+    box(d, 0.6, 0.12, 0.6, 0, 1.02, -0.62, '#d02a1c');
+  });
+  G('flowers', (g) => {
+    for (const s of [-1, 1]) {
+      box(g, 5, 0.4, 1, s * 5, 0.2, 11.2, '#8a5a32');
+      for (let i = 0; i < 9; i++) ball(g, 0.3, s * 5 - 2.1 + i * 0.52, 0.65 + (i % 2) * 0.14, 11.2 + ((i % 3) - 1) * 0.24, ['#ff5a7a', '#ffd23a', '#ffffff', '#c06bff'][i % 4]);
+    }
+  });
+  G('bell', (g) => {
+    for (const x of [-0.8, 0.8]) box(g, 0.2, 2.6, 0.2, -2.6 + x, 1.3, 8.6, '#7a4a2a');
+    box(g, 2.2, 0.24, 0.3, -2.6, 2.7, 8.6, '#7a4a2a');
+    cyl(g, 0.25, 0.62, 0.9, -2.6, 2.05, 8.6, '#ffb81c', 14);
+  });
+  G('table', (g) => {
+    box(g, 2.6, 0.14, 1.1, -6, 0.95, 8.4, '#c98a4a');
+    for (const z of [-0.9, 0.9]) box(g, 2.6, 0.12, 0.4, -6, 0.5, 8.4 + z, '#a86e38');
+    for (const x of [-0.9, 0.9]) box(g, 0.15, 0.9, 1.7, -6 + x, 0.45, 8.4, '#8a5a32');
+    ball(g, 0.3, -6.4, 1.15, 8.4, '#7ac143', 0.8);
+  });
+  G('puppy', (g) => animal(g, 4.1, 10.1, 0.62, '#d9a05a', '#7a4a2a', -0.7));
+  G('hoop', (g) => {
+    cyl(g, 0.12, 0.12, 4, 8.6, 2, 9.6, '#59606b', 8);
+    box(g, 1.9, 1.3, 0.1, 8.6, 4.1, 9.7, '#ffffff');
+    const r = mesh(new T3.TorusGeometry(0.42, 0.06, 6, 18), P('#ff6a1a'));
+    r.rotation.x = Math.PI / 2;
+    r.position.set(8.6, 3.7, 10.2);
+    g.add(r);
+    ball(g, 0.34, 7.6, 0.38, 10.4, '#ff8a2a');
+  });
+  G('apples', (g) => {
+    cyl(g, 0.22, 0.34, 2.4, 9.6, 1.2, 6.4, '#6b4a30', 8);
+    ball(g, 1.7, 9.6, 3.4, 6.4, '#5d9a3a', 0.9);
+    for (let i = 0; i < 9; i++) ball(g, 0.2, 9.6 + Math.cos(i * 2.4) * 1.5, 3.1 + ((i * 5) % 9) * 0.12, 6.4 + Math.abs(Math.sin(i * 2.4)) * 1.4, '#e0301e');
+  });
+  G('fountain', (g) => {
+    cyl(g, 1.7, 1.8, 0.5, 5.7, 0.25, 8.2, '#d8cdbb', 24);
+    cyl(g, 1.45, 1.45, 0.1, 5.7, 0.5, 8.2, '#4ab4ea', 24);
+    cyl(g, 0.2, 0.3, 1.4, 5.7, 0.9, 8.2, '#d8cdbb', 10);
+    g.jet = ball(g, 0.5, 5.7, 1.9, 8.2, '#c9efff', 1.3);
+  });
+  G('lights', (g) => {
+    for (const x of [-8.2, 8.2]) cyl(g, 0.08, 0.08, 4.6, x, 2.3, 7.2, '#59606b', 6);
+    for (let i = 0; i <= 16; i++) {
+      const k = i / 16;
+      ball(g, 0.19, -8.2 + 16.4 * k, 4.6 - Math.sin(k * Math.PI) * 0.9, 7.2, ['#ff5a4a', '#ffd23a', '#5fe08a', '#6cc8ff'][i % 4]);
+    }
+  });
+  G('cat', (g) => animal(g, -6, 9.9, 0.55, '#5b5560', '#e8e2e8', 1.2));
+  G('swing', (g) => {
+    for (const x of [-1.2, 1.2]) box(g, 0.16, 3.2, 0.16, -9.8 + x, 1.6, 10.4, '#d02a1c');
+    box(g, 2.8, 0.16, 0.16, -9.8, 3.2, 10.4, '#d02a1c');
+    for (const x of [-0.4, 0.4]) box(g, 0.05, 2.3, 0.05, -9.8 + x, 2, 10.4, '#3a2a30');
+    box(g, 1, 0.1, 0.4, -9.8, 0.85, 10.4, '#ffd23a');
+  });
+  G('pond', (g) => {
+    const w = cyl(g, 2.4, 2.4, 0.1, 9.4, 0.06, 12, '#3f9bd0', 26);
+    w.scale.z = 0.55;
+    for (const [x, z] of [[8.6, 12], [9.8, 12.3], [10.4, 11.7]]) {
+      ball(g, 0.3, x, 0.3, z, '#ffd23a', 0.75);
+      ball(g, 0.18, x - 0.2, 0.62, z, '#ffd23a');
+      box(g, 0.16, 0.08, 0.1, x - 0.42, 0.6, z, '#ff8a2a');
+    }
+  });
+  G('old', (g) => {
+    box(g, 3, 0.35, 1.5, -4.2, 0.9, 6.6, '#8f2219');
+    cyl(g, 0.7, 0.8, 1.7, -4.8, 1.9, 6.6, '#d9a520', 16);
+    cyl(g, 0.24, 0.3, 0.9, -4.8, 3.1, 6.6, '#d9a520', 12);
+    for (const [x, r] of [[-5.3, 0.75], [-3, 0.55]])
+      for (const z of [-0.85, 0.85]) {
+        const w = mesh(new T3.TorusGeometry(r, 0.1, 6, 20), P('#ffd23a'));
+        w.position.set(x, r + 0.1, 6.6 + z);
+        g.add(w);
+      }
+  });
+  G('house', (g) => {
+    cyl(g, 0.5, 0.7, 4.4, -13.2, 2.2, 2, '#6b4a30', 10);
+    ball(g, 2.5, -13.2, 6.7, 1.4, '#4f8a38', 0.8);
+    box(g, 2.6, 1.9, 2.2, -13.2, 4.6, 2.6, '#c98a4a');
+    box(g, 3, 0.3, 2.7, -13.2, 5.7, 2.6, '#b23a28');
+    box(g, 0.7, 1.1, 0.1, -13.2, 4.4, 3.75, '#5d4030');
+  });
+  G('slide', (g) => {
+    box(g, 1.2, 3.4, 1.2, 13, 1.7, 7.4, '#ffb81c');
+    const r = box(g, 1, 0.16, 4.6, 13, 1.9, 9.9, '#3fa7ff');
+    r.rotation.x = 0.72;
+    cyl(g, 1.3, 1.3, 0.35, 13, 0.18, 12.2, '#6cc8ff', 20);
+  });
+  G('balloon', (g) => {
+    ball(g, 2.3, 0, 0, 0, '#ff6a3a', 1.12);
+    for (const a of [0, 1.05, 2.1]) {
+      const b = mesh(new T3.TorusGeometry(2.33, 0.13, 6, 30), P('#ffd23a'));
+      b.rotation.y = a;
+      b.scale.y = 1.12;
+      g.add(b);
+    }
+    box(g, 0.95, 0.8, 0.95, 0, -3.9, 0, '#8a5a32');
+    for (const x of [-0.4, 0.4]) box(g, 0.05, 1.5, 0.05, x, -2.9, 0, '#3a2a30');
+    g.position.set(-6.5, 11.5, -3);
+  });
+  G('statue', (g) => {
+    box(g, 1.7, 0.9, 1.7, 0, 0.45, 9.2, '#d8cdbb');
+    const f = fireman('#ffc52a', '#ffc52a');
+    f.traverse((o) => o.isMesh && (o.material = P('#ffc52a')));
+    f.scale.setScalar(1.7);
+    f.position.set(0, 0.9, 9.2);
+    f.rotation.y = Math.PI;
+    g.add(f);
+  });
+  G('rainbow', (g) => {
+    ['#e8432e', '#ff9a2a', '#ffd83a', '#5fc14a', '#3fa7ff', '#8a5ad0'].forEach((c, i) => {
+      const m = mesh(new T3.TorusGeometry(15.5 - i * 0.62, 0.32, 6, 48, Math.PI), new T3.MeshBasicMaterial({ color: c }));
+      m.position.set(0, -1, -12);
+      m.castShadow = m.receiveShadow = false;
+      g.add(m);
+    });
+  });
+}
+// the small things at the station that move
+function baseTick(t) {
+  if (!bp.flag) return;
+  bp.flag.flag.rotation.y = Math.sin(t * 2.2) * 0.22;
+  for (const k of ['dog', 'puppy', 'cat']) bp[k].animal.tail.rotation.z = Math.sin(t * (k == 'cat' ? 2 : 11)) * 0.5;
+  bp.puppy.animal.position.y = 0.08 + Math.abs(Math.sin(t * 5)) * 0.3;
+  bp.fountain.jet.scale.y = 1.3 + Math.sin(t * 9) * 0.25;
+  bp.balloon.position.y = 11.5 + Math.sin(t * 0.7) * 0.5;
 }
 function showBase() {
+  const rank = rankOf(S.xp);
+  RANKS.forEach((r, i) => r[1] && (bp[r[1]].visible = i < rank));
   const n = {},
     m = {};
   for (const b of S.bays)

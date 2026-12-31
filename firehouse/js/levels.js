@@ -162,16 +162,16 @@ self.GEAR_ORDER = ['radio', 'saw', 'tower', 'foam'];
 self.HERO = {
   power: {
     name: 'Power nozzle',
-    cost: [90, 280, 650],
-    mul: [1, 1.6, 2.4, 3.6],
-    say: ['60% stronger water when you spray', 'More than twice the water', 'Over three times the water'],
+    cost: [90, 280, 650, 1600],
+    mul: [1, 1.6, 2.4, 3.6, 4.8],
+    say: ['60% stronger water', 'More than twice the water', 'Over three times the water', 'Nearly five times the water'],
   },
   wide: {
     name: 'Wide spray',
-    cost: [110, 260, 560],
-    spread: [1.6, 2.2, 2.9, 3.7],
-    mul: [1, 1.5, 2.1, 2.9],
-    say: ['Soak a bigger patch at once', 'Nearly twice as wide', 'A wall of water'],
+    cost: [110, 260, 560, 1300],
+    spread: [1.6, 2.2, 2.9, 3.7, 4.4],
+    mul: [1, 1.5, 2.1, 2.9, 3.7],
+    say: ['Soak a bigger patch at once', 'Nearly twice as wide', 'A wall of water', 'The widest spray there is'],
   },
   reach: {
     name: 'Long throw',
@@ -181,17 +181,111 @@ self.HERO = {
   },
   blast: {
     name: 'Water blast',
-    cost: [150, 340, 700],
-    kg: [0, 1500, 2700, 4600],
-    size: [0, 3, 3.8, 4.8],
-    cool: [0, 24, 18, 12],
-    say: ['A new button: one giant splash where you aim', 'Bigger, and ready again sooner', 'The biggest splash in town'],
+    cost: [150, 340, 700, 1500],
+    kg: [0, 1500, 2700, 4600, 6500],
+    size: [0, 3, 3.8, 4.8, 5.8],
+    cool: [0, 24, 18, 12, 9],
+    say: ['One giant splash!', 'Bigger and sooner', 'The biggest splash in town', 'A splash as big as a house'],
   },
 };
 self.HERO_ORDER = ['power', 'blast', 'wide', 'reach'];
+// ---------- the shop: three cards, each with one button that buys the next thing on its list ----------
+// A word that comes back is the next level of the same thing. What is not open yet (chapter) is passed over until it is.
+self.TRACKS = {
+  hose: 'power reach blast wide power foam blast wide reach power blast wide reach power blast wide'.split(' '),
+  crews: 'saw crew train tower crew saw jump tower train'.split(' '),
+  trucks: 'brush engine radio tender engine dozer brush heli engine heli plane radio tender brush dozer heli plane'.split(' '),
+};
+const EXTRA = {
+  crew: { name: ['Crew 2', 'Crew 3'], cost: ROOMS.slice(1), say: ['Three more firefighters', 'Your third crew'] },
+  train: { name: ['Crew training', 'Crew training 2'], cost: TRAIN, say: ['Every crew: stronger and faster', 'The best crews in the country'] },
+  jump: { name: ['Smokejumpers'], open: 4, cost: UNITS.jumpers.cost, say: ['Your last crew learns to parachute in'] },
+};
+const have = (S, k) =>
+  HERO[k] ? S.me[k] || 0
+  : GEAR[k] ? S.kit[k] || 0
+  : k == 'crew' ? S.crews.length - 1
+  : k == 'train' ? S.train - 1
+  : k == 'jump' ? +S.crews.includes('jumpers')
+  : S.bays.reduce((a, b) => Math.max(a, b && b.t == k ? b.l : 0), 0);
+// the next thing on a card: { k, l (level), name, say, cost, n (how many steps are done), of }. No cost: nothing to buy now
+self.nextStep = (S, track, ch) => {
+  const T = TRACKS[track],
+    seen = {};
+  let n = 0,
+    next = null,
+    shut = null;
+  for (const k of T) {
+    const l = (seen[k] = (seen[k] || 0) + 1);
+    if (have(S, k) >= l) {
+      n++;
+      continue;
+    }
+    if (next || seen['!' + k]) continue;
+    const line = { brush: 'Small and quick', engine: 'The strongest hose', tender: 'A hydrant on wheels', dozer: 'Digs very long lines', heli: 'Drops water anywhere', plane: 'Paints a line fire hates', radio: 'Send one more unit', saw: 'Dig longer lines', tower: 'Spot fires while small', foam: 'Water works twice as well' }[k];
+    const d = HERO[k] || GEAR[k] || EXTRA[k] || UNITS[k],
+      open = HERO[k] ? (l > 3 ? 5 : 1) : d.open || 1,
+      unit = !!UNITS[k] && !EXTRA[k],
+      empty = S.bays.includes(null),
+      q = {
+        k,
+        l,
+        open,
+        name: Array.isArray(d.name) ? d.name[l - 1] : d.name + (l > 1 ? ' ' + l : ''),
+        say: l == 1 && line ? line : UNITS[k] && !EXTRA[k] ? 'Stronger and faster' : GEAR[k] ? line + (k == 'radio' ? ' again' : ', even better') : d.say[l - 1],
+        cost: d.cost[l - 1] + (unit && l == 1 && !empty ? BAYS[Math.min(S.bays.length, BAYS.length - 1)] : 0),
+      };
+    if (open > ch) {
+      seen['!' + k] = 1; // and its higher levels
+      if (!shut || open < shut.open) shut = q;
+    } else next = q;
+  }
+  return { ...(next || (shut ? { ...shut, cost: undefined } : {})), n, of: T.length };
+};
+self.takeStep = (S, q) => {
+  const { k, l } = q;
+  if (HERO[k]) S.me[k] = l;
+  else if (GEAR[k]) S.kit[k] = l;
+  else if (k == 'crew') S.crews.push('crew');
+  else if (k == 'train') S.train++;
+  else if (k == 'jump') S.crews[S.crews.length - 1] = 'jumpers';
+  else if (l > 1) S.bays.filter((b) => b && b.t == k).sort((a, b) => b.l - a.l)[0].l = l;
+  else if (S.bays.includes(null)) S.bays[S.bays.indexOf(null)] = { t: k, l: 1 };
+  else S.bays.push({ t: k, l: 1 });
+};
+// ---------- ranks: every call counts towards the next one, won or not, and each brings something new to the station ----------
+self.RANKS = [
+  ['Rookie'],
+  ['Helper', 'flag', 'A flag'],
+  ['Firefighter', 'dog', 'A fire dog'],
+  ['Hose hero', 'flowers', 'Flower beds'],
+  ['Truck driver', 'bell', 'The fire bell'],
+  ['Rescue star', 'table', 'A picnic table'],
+  ['Engineer', 'puppy', 'A puppy'],
+  ['Team leader', 'hoop', 'A basketball hoop'],
+  ['Lieutenant', 'apples', 'An apple tree'],
+  ['Captain', 'fountain', 'A fountain'],
+  ['Senior captain', 'lights', 'Party lights'],
+  ['Fire marshal', 'cat', 'The station cat'],
+  ['Wildfire boss', 'swing', 'A swing'],
+  ['City boss', 'pond', 'A duck pond'],
+  ['Battalion chief', 'old', 'An old steam engine'],
+  ['Division chief', 'house', 'A tree house'],
+  ['Deputy chief', 'slide', 'A water slide'],
+  ['Assistant chief', 'balloon', 'A hot air balloon'],
+  ['Fire chief', 'statue', 'A golden statue'],
+  ['Legend', 'rainbow', 'A rainbow'],
+];
+self.rankXp = (r) => Math.round((11.6 * (r - 1) ** 2) / 5) * 5; // what rank r (1 to 20) takes in all
+self.rankOf = (xp) => {
+  let r = 1;
+  while (r < RANKS.length && xp >= rankXp(r + 1)) r++;
+  return r;
+};
+self.callXp = (won, stars, extra) => (won ? 10 + 5 * stars + (extra == 2 ? 10 : 0) : 5);
 // ---------- dispatch: crew 1 always goes, and the size of the fire says how many more may come ----------
 self.alarms = (C) => Math.min(6, 1 + (((C.h || 0) / 4) | 0));
-self.dispatchCap = (C, kit) => alarms(C) + ((kit && kit.radio) || 0);
+self.dispatchCap = (C, kit) => Math.max(1, alarms(C) + ((kit && kit.radio) || 0) - (C.less || 0));
 // how well a unit suits a call: 0 = no use there, 1 = meh, 2 = fine, 3 = just right, and a few words why
 self.suits = (C, t) => {
   const town = C.kind == 'city' || C.kind == 'depot',
@@ -284,9 +378,9 @@ const LEVELS = [
     brush: 1,
     woods: 0,
     seed: 2101,
-    goals: [['folk'], ['all'], ['own']],
+    goals: [['half'], ['own'], ['time', 60]],
     tip: 'crew',
-    say: 'The house is already burning, so losing it does not count. People first, then the fire!',
+    say: 'The house is already burning. Your crew gets the people out. You put out the flames!',
   },
   {
     name: 'Barn road',
@@ -355,7 +449,7 @@ const LEVELS = [
     brush: 2,
     woods: 0,
     seed: 5203,
-    goals: [['folk'], ['all'], ['time', 150]],
+    goals: [['half'], ['all'], ['time', 150]],
     tip: 'brush',
     say: 'A barn is burning in dry hay. Stop it before the fields go.',
   },
@@ -427,7 +521,7 @@ const LEVELS = [
     folk: { own: 2 },
     wind: [0.3, 1, 3],
     seed: 9107,
-    goals: [['folk'], ['all'], ['time', 35]],
+    goals: [['half'], ['all'], ['time', 60]],
     tip: 'engine',
     say: 'All pavement: no digging. Keep the fire from jumping next door.',
   },
@@ -441,7 +535,7 @@ const LEVELS = [
     wind: [-0.2, 1, 4],
     later: [26],
     seed: 9208,
-    goals: [['folk'], ['all'], ['time', 130]],
+    goals: [['half'], ['all'], ['time', 130]],
     tip: 'engine',
     say: 'Timber houses wall to wall. Get people out, then hold the gaps.',
   },
@@ -471,7 +565,7 @@ const LEVELS = [
     later: [22, 46],
     seed: 9410,
     night: 1,
-    goals: [['folk'], ['all'], ['own']],
+    goals: [['half'], ['all'], ['own']],
     tip: 'engine',
     say: 'Four people upstairs. Only engines and helicopters reach the roof.',
   },
@@ -651,7 +745,7 @@ const LEVELS = [
     later: [18, 36, 54],
     seed: 11319,
     night: 1,
-    goals: [['folk'], ['save', 4], ['all']],
+    goals: [['save', 4], ['folk'], ['all']],
     tip: 'engine',
     say: 'Two fires in the oldest streets, and a strong wind.',
   },
@@ -760,7 +854,7 @@ self.shiftCall = (k, seed) => {
       hay: r() < 0.25,
       hydN: r() < 0.2 ? 0 : undefined,
       night: r() < 0.45,
-      seed: ((seed * 131 + k * 7717) % 99991) + 500,
+      seed: (((seed * 131 + k * 7717) % 99991) + 99991) % 99991 + 500,
       shiftNo: k + 1,
     };
   if (kind == 'house' || kind == 'city' || kind == 'depot') {
@@ -776,12 +870,49 @@ self.shiftCall = (k, seed) => {
     depot: 'Tank fire',
     camp: 'People missing',
   }[kind];
-  c.goals = [c.folk ? ['folk'] : ['half'], ['all'], kind == 'depot' ? ['tank', 2] : ['calm']];
+  c.goals = [c.folk && c.folk.lost ? ['folk'] : ['half'], ['all'], kind == 'depot' ? ['tank', 2] : ['calm']];
   c.tip = { wild: 'dozer', house: 'crew', city: 'engine', depot: 'foam', camp: 'jumpers' }[kind];
   c.say = 'Night shift. Clear the first goal to keep going.';
   return c;
 };
+// ---------- extra calls: made up on the spot around where the player is in the campaign, with a twist. 1 = extra, 2 = tough ----------
+self.TWISTS = {
+  storm: ['Storm wind', (C) => ((C.wind[2] = Math.min(8.8, C.wind[2] + 1.6)), (C.shift = C.shift && C.shift.map((s) => [s[0], s[1], s[2], s[3] + 1.2])))],
+  night: ['At night', (C) => (C.night = true)],
+  dry: ['No hydrants', (C) => (C.hydN = 0)],
+  less: ['One unit less', (C) => (C.less = 1)],
+  gas: ['Gas tanks', (C) => (C.gas = (C.gas || 0) + 2)],
+  hay: ['Hay bales', (C) => (C.hay = true)],
+  people: ['Full house', (C) => (C.folk.own += 2)],
+};
+// hard = how many tough ones were won so far: each makes the next a little harder
+self.extraCall = (level, h, seed, hard = 0) => {
+  const r = rng(seed * 613 + level),
+    C = shiftCall(Math.max(-1, Math.round((h - 5 + (level > 1 ? 5 + Math.min(16, hard * 0.7) : 0)) / 2)), seed),
+    grass = !!C.front,
+    can = ['storm', 'night', ...(C.wild || C.hydN === 0 ? [] : ['dry']), ...(alarms(C) > 1 ? ['less'] : []), ...(grass ? ['gas', 'hay'] : []), ...(C.folk && C.folk.own ? ['people'] : [])];
+  delete C.shiftNo;
+  C.night = false;
+  C.hay = C.hay && !grass;
+  C.twists = [];
+  for (let i = 0; i < level; i++) {
+    const k = can.splice((r() * can.length) | 0, 1)[0];
+    TWISTS[k][1](C);
+    C.twists.push(TWISTS[k][0]);
+  }
+  C.extra = level;
+  C.seed0 = seed;
+  C.id = 'x' + level + '-' + seed;
+  C.pays = level > 1 ? 0.8 : 0.4; // made-up calls pay well by themselves; this keeps the shop interesting for longer
+  C.say = level > 1 ? 'A tough one, for double pay. Win it, and the next is tougher!' : 'Somebody needs help!';
+  return C;
+};
 // ---------- older saves ----------
+// a rank for players from before there were ranks
+self.upgradeRank = (S) => {
+  if (S.xp === undefined) S.xp = Object.values(S.stars || {}).reduce((a, m) => a + 10 + 5 * ((m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1)), 0) + ((S.shiftBest || 0) * 15);
+  return S;
+};
 self.upgradeSave = (o) => {
   const g = o.gear || { crew: 1 },
     b = [],
@@ -1230,14 +1361,14 @@ self.buildCall = (E, C) => {
 // at = where the hand points, in % of the picture. hold = it holds there, with the circle on the target
 // line = the hand draws from here to there, and arrows show the wind blowing towards it
 // v: raise it when the pages change so much that everybody should see them again
-const INTRO_V = { 0: 2, 2: 3 };
+const INTRO_V = { 0: 2, 2: 4 };
 const INTRO = {
   0: [
     { pic: 'dig', t: 'Dig a fire line', say: 'Wind blows the fire at the house. Draw a line in front of it. Your crew digs up the grass!', line: [4, 60, 53] },
     { pic: 'spray', t: 'Then hold to spray', say: 'Dirt does not burn, so the line holds the fire back for a while. Put your circle on the flames before they jump across!', above: 'The dirt holds the fire back for a while. Put your circle on the flames! It is just above your finger.', at: [14, 38], hold: 1 },
   ],
   2: [
-    { pic: 'people', t: 'People first!', say: 'Tap the house. Your crew runs in and gets everybody out.', at: [50, 38] },
+    { pic: 'people', t: 'People are inside!', say: 'One firefighter runs in and brings them out, all by themselves. You take the hose!' },
     { pic: 'jets', t: 'Shoot the big flames', say: 'Hold your circle on the flames until they go out. Then the next ones. When they are all out, the house is saved!', at: [50, 38], hold: 1 },
     { pic: 'bars', t: 'Watch the bars', say: 'Green is the house. Orange is the fire. Empty the orange one!' },
   ],

@@ -1,9 +1,11 @@
 let AUTO = self.AUTO_ || 0.25;
 const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
-const LOSE = self.LOSE_ || 54; // seconds until a house is lost when nobody sprays it, at full fire
-const KNOCK = self.KNOCK_ || 5.5; // seconds a first crew needs to put out the biggest flames of one window
+const LOSE = self.LOSE_ || 74; // seconds until a house is lost when nobody sprays it, at full fire
+const KNOCK = self.KNOCK_ || 7; // seconds a first crew needs to put out the biggest flames of one window
 const SOAK = self.SOAK_ || 95; // kg of water from the others (crews on their own, trucks, helicopters) that do the same
+const GRIP = self.GRIP_ || [0.48, 0.26]; // how much of the player's water does its work on the ground, crew and truck: lower = slower to soak and to put out
+const BIG = self.BIG_ || 0.8; // how much tall flames hold the player's water back
 const CREW = self.CREW_ || 0.65; // a crew's hose in the player's hands, next to what a truck gives for the same flow
 const BREW = 4; // seconds of warning before more fire comes up at the edge
 self.Round = class {
@@ -506,7 +508,7 @@ self.Round = class {
   handJet(u, y, x, h, z, dt, d) {
     const M = this.me,
       n = Math.min(4, Math.ceil(M.mul)),
-      own = u.kind == 'crew' ? CREW : 1,
+      own = (u.kind == 'crew' ? CREW * GRIP[0] : GRIP[1]),
       y0 = this.E.groundAt(u.x, u.z) + y,
       c = this.covering(u, x, h, z);
     // the circle covers flames that come out of a building: the water finds its way in, the player does not have to be exact
@@ -532,6 +534,7 @@ self.Round = class {
     const over = c || past || this.under(x, z) >= 0 ? 1.08 : 1 / (1 - 0.18 * (0.34 + D * 0.028)),
       ax = u.x + (x - u.x) * over,
       az = u.z + (z - u.z) * over;
+    this.E.hand(1, BIG);
     for (let i = 0; i < n; i++)
       this.E.jet(
         u.x,
@@ -544,6 +547,7 @@ self.Round = class {
         dt,
         M.spread + d * 0.03,
       );
+    this.E.hand(0, 0);
   }
   // ---------- a fire inside a building ----------
   // The flames the player sees ARE the fire: there is no hidden heat that brings them back. `jets` lists the openings of a
@@ -561,7 +565,18 @@ self.Round = class {
         if (c > 0.02 && (!b || c * (0.5 + j.f) > b.c * (0.5 + b.j.f))) b = { i, j, c };
       }
     });
-    if (b) b.hit = this.canHit(u, b.j);
+    if (b) return (b.hit = this.canHit(u, b.j)), b;
+    // smaller flames on the walls and the roof
+    const r = this.ringR || this.me.spread + 0.6;
+    let bd = r * r;
+    this.jets.forEach((J, i) => {
+      for (const q of (J && J.loose) || []) {
+        const a = [q[0] - x, q[1] + 0.7 - y, q[2] - z],
+          s = a[1] * 0.841 + a[2] * 0.54,
+          d = a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - s * s;
+        if (d < bd) (bd = d), (b = { i, c: 1, hit: true, j: { x: q[0], y: q[1], z: q[2], n: [0, 1, 0], f: 0, win: true, loose: true } });
+      }
+    });
     return b;
   }
   // the circle just above a burning building on the screen really points at the ground behind it. Unless something burns
@@ -696,7 +711,7 @@ self.Round = class {
       s = this.me.shot,
       H0 = this.C.h || 0,
       // the player's own hose: stronger gear shows, but a first crew does it too
-      pw = (u) => Math.max(0.55, Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
+      pw = (u) => Math.max(0.6, (u.kind == 'crew' ? 1 : 0.7) * Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
     this.into = -1;
     this.L.b.forEach((b, i) => {
       if (this.state[i] != 2 || E.houseLit(b[6]) != 2) {
@@ -708,12 +723,18 @@ self.Round = class {
         J = this.jets[i] = this.openings(i);
         this.char[i] = E.damage(b[6]);
       }
-      const big = J.reduce((a, j) => a + j.f, 0),
+      {
+        const n = E.loose(b[6]),
+          q = new Float32Array(E.memory.buffer, E.looseAt(), n * 4);
+        J.loose = Array.from({ length: n }, (_, k) => [q[k * 4], q[k * 4 + 1], q[k * 4 + 2], q[k * 4 + 3]]);
+      }
+      const rest = J.loose.reduce((a, q) => a + q[3], 0) * 0.1, // the flames on the walls and the roof count too
+        big = J.reduce((a, j) => a + j.f, 0) + rest * 0.6,
         // burns down in this many seconds with everything alight; bigger buildings take longer
         T = (LOSE - Math.min(14, H0 * 0.6)) * Math.min(1.5, Math.sqrt((b[3] * b[4]) / 60));
       this.char[i] = Math.max(E.damage(b[6]), this.char[i] + ((dt * 0.56) / T) * Math.min(1, 0.12 + (1.1 * big) / J.length));
       // water from everybody, wherever it hits the building
-      J.pool = Math.min(160, J.pool + E.lead(b[6], Math.min(1, 0.15 + (1.1 * big) / J.length), Math.max(0, Math.min(4, (this.char[i] - E.damage(b[6])) * 90))));
+      J.pool = Math.min(160, J.pool + E.lead(b[6], Math.min(1, 0.05 + (1.1 * (big - rest * 0.6)) / J.length), Math.max(0, Math.min(4, (this.char[i] - E.damage(b[6])) * 90))));
       if (this.lit) J.t += dt;
       const mine = this.ground.find((u) => u.finger && u.landT == this.t0 && u.cover && u.cover.i == i),
         kg = Math.min(J.pool, Math.max(J.pool * dt * 1.5, 0.02));
@@ -746,13 +767,19 @@ self.Round = class {
         if (j.cover) j.spat = true;
         if (j.f > 0) {
           if (k > 0) j.f -= k * dt;
-          else if (j.hitT > 4) j.f = Math.min(j.max, j.f + dt * (j.spat ? 0.05 : 0.1)); // beaten half way down, it takes its time to come back
+          else if (j.spat) {
+            // beaten part of the way down: it comes back slowly, and only a little, so that going from one to the next is never for nothing
+            if (j.hitT > 5) j.f = Math.max(j.f, Math.min(j.max, j.low + 0.2, j.f + dt * 0.03));
+          } else if (j.hitT > 4) j.f = Math.min(j.max, j.f + dt * 0.1);
+          j.low = Math.min(j.low ?? 1, j.f);
           if (j.boom && k < 0.03) j.f = Math.min(j.max * 0.7, j.f + dt * 0.8);
           if (j.f < 0.06) {
             // out, and it stays out: the wall around it is soaked
             j.f = 0;
             j.wet = 16;
             j.at = J.t + 20;
+            j.spat = false;
+            j.low = 1;
             j.open = false;
             E.outAt(b[6], j.x, j.y, j.z, 2.6, 1);
             this.popped = { x: j.x, y: j.y, z: j.z, i, left: J.filter((q) => q.f > 0).length };
@@ -771,11 +798,20 @@ self.Round = class {
         }
         if (j.wet > 0 && this.look % 20 == 0) E.outAt(b[6], j.x, j.y, j.z, 2.2, 0.8);
       }
-      const now = J.reduce((a, j) => a + j.f, 0);
+      // the rest of the flames on the building: quickly under the circle, slowly from water anywhere on it
+      {
+        const a = by && (mine || this.under(by.land.x, by.land.z) == i) ? by.aim0 : null,
+          r = this.ringR || this.me.spread + 0.6,
+          far = (a ? pw(by) / 13 : 0) + Math.min(0.12, kg / dt / SOAK / 3);
+        if (s && this.under(s.x, s.z) == i) E.douse(b[6], s.x, s.y, s.z, this.me.size, 2 * dt, 0.6 * dt);
+        if (a) E.douse(b[6], a[0], a[1], a[2], r, (pw(by) / 1.8) * dt, far * dt);
+        else if (far > 0) E.douse(b[6], 0, 0, 0, 0, 0, far * dt);
+      }
+      const now = J.reduce((a, j) => a + j.f, 0) + rest;
       J.heat = now / J.length;
       J.top = Math.max(J.top, now);
       J.left = now / Math.max(0.01, J.top);
-      if (J.t > 2 && !now) {
+      if (J.t > 2 && !J.loose.length && !J.some((j) => j.f > 0)) {
         E.outHouse(b[6]);
         this.jets[i] = null;
       }

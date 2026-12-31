@@ -18,7 +18,7 @@ PLAY='''async (o) => {
   const at=(x,y)=>{const t=down?'pointermove':'pointerdown';down=[x,y];cv.dispatchEvent(new PointerEvent(t,{pointerId:7,isPrimary:true,pointerType:'touch',clientX:x,clientY:y,button:t=='pointerdown'?0:-1,bubbles:true,cancelable:true}))};
   const tap=(x,y)=>{at(x,y);for(let i=0;i<5;i++)g.tick(1/60);up()};
   // the flames that show, biggest first: what a person sees on the building
-  const see=()=>(r.jets[own]||[]).filter(j=>j.f>.12).map(j=>{const q=g.proj(j.x,j.y+r.jetLen(j)*.25,j.z);return {j,x:q[0],y:q[1],s:r.jetLen(j)}}).sort((a,b)=>b.s-a.s);
+  const see=()=>(r.jets[own]||[]).filter(j=>j.f>.12).map(j=>{const q=g.proj(j.x,j.y+r.jetLen(j)*.25,j.z);return {j,x:q[0],y:q[1],s:r.jetLen(j)}}).concat(((r.jets[own]||{}).loose||[]).map(q=>{const c=g.proj(q[0],q[1]+.7,q[2]);return {j:q[0].toFixed(1)+q[2].toFixed(1),x:c[0],y:c[1],s:q[3]*.8}})).sort((a,b)=>b.s-a.s);
   const mid=()=>g.proj(b[1],gy+2.5,b[2]);
   const badge=()=>{const f=r.folk.find(f=>f.st=='in'&&f.home==own&&f.sx!==undefined);return f?[f.sx,f.sy]:mid()}; // people waiting have a badge: that is what one taps
   const LIFT=62; // a player who has learned that the circle sits above the finger
@@ -60,7 +60,7 @@ PLAY='''async (o) => {
     } else if(down)up();
     g.tick(1/60);t+=1/60;
     if(down&&may){const h=r.ground.find(q=>q.finger)||u;who[h.kind]=(who[h.kind]||0)+1/60;if(h.filling||h.fillGo||h.water<=0)dry+=1/60;else spray+=1/60}
-    if(o.log&&Math.floor(t)!=Math.floor(t-1/60)&&Math.floor(t)%4==0)log.push([Math.round(t),E.dbg(6,b[6]).toFixed(2),E.damage(b[6]).toFixed(2),u.finger?(u.cover?'hit':'miss'):'-',(r.jets[own]||[]).map(j=>j.f.toFixed(1)).join('/'),u.x.toFixed(0)+','+u.z.toFixed(0),u.water.toFixed(0),u.heat.toFixed(1)].join(' '));
+    if(o.log&&Math.floor(t)!=Math.floor(t-1/60)&&Math.floor(t)%4==0)log.push([Math.round(t),E.dbg(6,b[6]).toFixed(2),E.damage(b[6]).toFixed(2),u.finger?(u.cover?'hit':'miss'):'-',(r.jets[own]||[]).map(j=>j.f.toFixed(1)).join('/')+' rest '+((r.jets[own]||{}).loose||[]).length+' bar '+(r.vital(own)[0]).toFixed(2),u.x.toFixed(0)+','+u.z.toFixed(0),u.water.toFixed(0),u.heat.toFixed(1)].join(' '));
     if(o.shots&&o.shots.length&&t>=o.shots[0]){o.shots.shift();g.draw();window.pause=t.toFixed(0);await new Promise(k=>window.go=k)}
   }
   up();

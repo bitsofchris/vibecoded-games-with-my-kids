@@ -711,7 +711,7 @@ self.Round = class {
       s = this.me.shot,
       H0 = this.C.h || 0,
       // the player's own hose: stronger gear shows, but a first crew does it too
-      pw = (u) => Math.max(0.6, (u.kind == 'crew' ? 1 : 0.7) * Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
+      pw = (u) => this.soap * Math.max(0.6, (u.kind == 'crew' ? 1 : 0.7) * Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
     this.into = -1;
     this.L.b.forEach((b, i) => {
       if (this.state[i] != 2 || E.houseLit(b[6]) != 2) {
@@ -777,7 +777,10 @@ self.Round = class {
             // out, and it stays out: the wall around it is soaked
             j.f = 0;
             j.wet = 16;
-            j.at = J.t + 20;
+            // it can break out again, but later and smaller each time, so that one crew always gets to the end
+            j.outs = (j.outs || 0) + 1;
+            j.at = J.t + 20 + 15 * j.outs;
+            j.max *= 0.55;
             j.spat = false;
             j.low = 1;
             j.open = false;

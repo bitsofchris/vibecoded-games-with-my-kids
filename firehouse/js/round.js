@@ -2,6 +2,8 @@ let AUTO = self.AUTO_ || 0.25;
 const HAND = 0.8; // how fast a hose held by the player empties the tank (stronger nozzles do not use more)
 const HIT = self.HIT_ || 0.45; // a target the player picked gets more care // what a unit working on its own gets out of the same water, next to a player aiming it
 const LOSE = self.LOSE_ || 74; // seconds until a house is lost when nobody sprays it, at full fire
+// the streak lasts `keep` seconds without a new flame; `need` points bring turbo: stronger water that does not run down
+const TURBO = (self.TURBO = { keep: 8, need: 10, sec: 6, power: 1.5 });
 const KNOCK = self.KNOCK_ || 8; // seconds a first crew needs to put out the biggest flames of one window
 const SOAK = self.SOAK_ || 95; // kg of water from the others (crews on their own, trucks, helicopters) that do the same
 const GRIP = self.GRIP_ || [0.48, 0.26]; // how much of the player's water does its work on the ground, crew and truck: lower = slower to soak and to put out
@@ -61,7 +63,7 @@ self.Round = class {
     this.safe = L.b.map(() => false);
     this.boxed = false;
     this.bonus = 0;
-    this.bonus0 = Math.round((L.b.reduce((a, b) => a + (b.own ? 0 : KIND[b[0]].pay), 0) * 0.35) / 5) * 5;
+    this.bonus0 = Math.round((L.b.reduce((a, b) => a + (b.own ? 0 : kindOf(b).pay), 0) * 0.35) / 5) * 5;
     this.folk = L.folk.map((f) => ({ ...f, st: 'in', p: 0, air: 1, air0: C.air || (f.home === undefined ? 30 : 46) }));
     this.early = this.ready = 0;
     E.probeClear();
@@ -114,6 +116,8 @@ self.Round = class {
       this.char = L.b.map(() => 0); // how far each of them has burnt down, the way it should look
       this.popped = null;
     }
+    // the streak: every flame the player's own hose puts out counts, and enough of them bring TURBO
+    this.run_ = { n: 0, t: 0, best: 0, fill: 0, turbo: 0, hot: new Map() };
     this.saws = !!lv('saw');
     this.ringed = L.b.map(() => false);
     this.targets = [];
@@ -149,6 +153,7 @@ self.Round = class {
     const count = {},
       seen = {},
       all = [...(st.crews || []).map((t, k) => t && { t, l: st.train || 1, no: k + 1 }), ...(st.bays || [])];
+    if (L.water) all.push({ t: 'fireboat', l: Math.min(3, 1 + (((this.C.h || 0) / 8) | 0)) }); // waits at the pier, comes on top of the units that were sent
     for (const b of all) if (b) count[b.t] = (count[b.t] || 0) + 1;
     let men = 0;
     all.forEach((b, i) => {
@@ -180,6 +185,7 @@ self.Round = class {
           cap: at('cap'),
           water: at('cap'),
           off: !!d.off || !!L.wild,
+          boat: !!d.boat,
           v: at('v') * (L.wild && !d.off ? 0.45 : 1),
           tender: b.t == 'tender',
           way: [],
@@ -187,6 +193,14 @@ self.Round = class {
           st: 'ok',
           aim: null,
         });
+        if (d.boat) {
+          // on the side of the first fire, clear of the boats
+          const b = L.b.find((b) => b.own) || L.b[0],
+            s = Math.sign(b[1] - 30);
+          u.z = Math.min(A[3] - 5, b[2] + b.hull[1] / 2 + 4);
+          u.x = 30 + s * 16.5;
+          nt--;
+        }
       } else if (d.kind == 'crew' || d.kind == 'dozer') {
         const k = nc++,
           z = this.city ? A[3] - 6 : Math.max(A[1] + 16, Math.min(A[3] - 2, z0 + 2 - ((k / 3) | 0) * 2.5)),
@@ -378,11 +392,13 @@ self.Round = class {
         q = k ? 1.4 + k * 0.55 : 0;
       return this.outside([P.x + Math.cos(a) * q, P.z + Math.sin(a) * q], m);
     }
-    const b = this.L.b[P.home];
+    const b0 = this.L.b[P.home],
+      b = b0.boat ? [b0[0], b0[1], b0[2] + b0[4] / 2 + 1] : b0; // a boat: near the windows at its back
     if (this.city && u.kind != 'truck') {
       const s = b[1] > 30 ? 1 : -1;
       return [30 + s * (2.2 - (k >> 1) * 0.9), Math.max(this.A[1] + 1, Math.min(this.A[3] - 1, b[2] + (k % 2 ? 1 : -1) * ((k + 1) >> 1) * 2.1))];
     }
+    if (u.boat) return [b[1] + Math.sign(b[1] - 30) * (b0.hull[0] / 2 + 3), b[2] + 1];
     if (this.city) return [30, b[2] + ((k + 1) >> 1) * (k % 2 ? 1 : -1) * 5];
     const side = (k % 2 ? 1 : -1) * ((k + 1) >> 1) * 2.7;
     // the house itself burns: in front of it, where the flames come out and where the player sees them
@@ -500,6 +516,56 @@ self.Round = class {
   handReach(u) {
     return u.reach * this.me.reach;
   }
+  // ---------- the streak ----------
+  boost() {
+    return this.run_.turbo > 0 ? TURBO.power : 1;
+  }
+  knock(ev, x, y, z, k) {
+    const q = this.run_;
+    q.n++;
+    q.t = TURBO.keep;
+    q.best = Math.max(q.best, q.n);
+    ev.push({ k: 'knock', x, y, z, n: q.n });
+    if (q.turbo > 0) return;
+    q.fill += k;
+    if (q.fill < TURBO.need) return;
+    q.fill = 0;
+    q.turbo = TURBO.sec;
+    ev.push({ k: 'turbo', x, y, z });
+    for (const u of this.ground) if (u.finger && u.cap) u.water = u.cap; // and a full tank with it
+  }
+  runTick2(dt, ev) {
+    const q = this.run_,
+      E = this.E,
+      u = this.ground.find((o) => o.finger && (o.wet || o.spray) && o.land);
+    q.turbo = Math.max(0, q.turbo - dt);
+    if (q.n && (q.t -= u ? dt : dt * 0.5) <= 0) q.n = 0;
+    if (this.popped && this.popped !== q.last) {
+      q.last = this.popped;
+      if (u) this.knock(ev, q.last.x, q.last.y, q.last.z, 3);
+    }
+    if (this.look % 12) return;
+    // flames on the ground, in patches of 3 m: burning under the spray, then out and wet
+    const lit = (i, k) => {
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (E.cellLit(Math.min(59.9, i * 3 + a + 0.5), Math.min(95.9, k * 3 + b + 0.5))) return true;
+      return false;
+    };
+    if (u) {
+      const r = this.me.spread + 0.8,
+        { x, z } = u.land;
+      for (let i = Math.max(0, ((x - r) / 3) | 0); i <= Math.min(19, ((x + r) / 3) | 0); i++)
+        for (let k = Math.max(0, ((z - r) / 3) | 0); k <= Math.min(31, ((z + r) / 3) | 0); k++) if (lit(i, k)) q.hot.set(k * 20 + i, this.t);
+    }
+    for (const [c, t] of q.hot) {
+      const i = c % 20,
+        k = (c / 20) | 0;
+      if (this.t - t > 3) q.hot.delete(c);
+      else if (!lit(i, k)) {
+        q.hot.delete(c);
+        this.knock(ev, i * 3 + 1.5, E.groundAt(i * 3 + 1.5, k * 3 + 1.5) + 1, k * 3 + 1.5, 1);
+      }
+    }
+  }
   // water thrown by hand: more jets for stronger water, so that you can see it
   handJet(u, y, x, h, z, dt, d) {
     const M = this.me,
@@ -539,7 +605,7 @@ self.Round = class {
         ax,
         h,
         az,
-        ((u.flow * M.mul * own) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
+        ((u.flow * M.mul * own * this.boost()) / n) * this.hk * (h - this.E.groundAt(x, z) > 0.8 ? this.soap : 1),
         dt,
         M.spread + d * 0.03,
       );
@@ -707,7 +773,7 @@ self.Round = class {
       s = this.me.shot,
       H0 = this.C.h || 0,
       // the player's own hose: stronger gear shows, but a first crew does it too
-      pw = (u) => this.soap * Math.max(0.6, (u.kind == 'crew' ? 1 : 0.7) * Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
+      pw = (u) => this.boost() * this.soap * Math.max(0.6, (u.kind == 'crew' ? 1 : 0.7) * Math.pow((u.flow * this.me.mul * (u.kind == 'crew' ? CREW : 1) * this.hk) / 3.5, 0.6));
     this.into = -1;
     this.L.b.forEach((b, i) => {
       if (this.state[i] != 2 || E.houseLit(b[6]) != 2) {
@@ -1243,7 +1309,7 @@ self.Round = class {
       for (let q = T.z + s; s * (b - q) > 0; q += s) T.way.push([L.rx(q), q]);
       T.way.push([L.rx(b), b]);
     } else {
-      const w = route(this, T.x, T.z, x, z, true);
+      const w = route(this, T.x, T.z, x, z, T.boat ? 'boat' : true);
       if (!w || !w.length) return null;
       T.way = w;
     }
@@ -1849,7 +1915,7 @@ self.Round = class {
           x = u.x + (a[0] - u.x) * k,
           z = u.z + (a[2] - u.z) * k;
         this.handJet(u, 1.5, x, k < 1 ? E.groundAt(x, z) : a[1], z, dt, Math.min(d, far));
-        u.water -= u.flow * HAND * dt;
+        if (!this.run_.turbo) u.water -= u.flow * HAND * dt;
         u.spray = true;
         if (u.water <= 0) {
           u.water = 0;
@@ -1954,7 +2020,7 @@ self.Round = class {
           dt,
           1.5 + d * 0.02,
         );
-        T.water -= T.flow * (T.finger ? HAND : C && T.cmd ? HIT : AUTO) * dt;
+        if (!T.finger || !this.run_.turbo) T.water -= T.flow * (T.finger ? HAND : C && T.cmd ? HIT : AUTO) * dt;
         T.wet = true;
         if (T.water <= 0) {
           T.water = 0;
@@ -1962,6 +2028,11 @@ self.Round = class {
           ev.push({ k: 'dry', u: T });
         }
       }
+    }
+    if (T.boat) {
+      T.water = T.cap; // it pumps from the sea
+      T.dry = false;
+      return;
     }
     const s = this.tap(T);
     T.hyd = !T.moving && s.d < 5.6;
@@ -1985,6 +2056,11 @@ self.Round = class {
       T.aim = null;
       this.flee(T.id);
       ev.push({ k: 'back', u: T });
+      return;
+    }
+    // the fireboat waits for the player: on its own it would win the call for somebody who does nothing
+    if (T.boat && !T.post && !T.cmd) {
+      T.aim = null;
       return;
     }
     if (T.cmd && T.cmd.k == 'go') {
@@ -2511,6 +2587,7 @@ self.Round = class {
       }
     });
     if ((this.look = (this.look || 0) + 1) % 15 == 0) this.look2(ev);
+    this.runTick2(dt, ev);
     if (this.bonusOn && this.bonus > 0) this.bonus = Math.max(0, this.bonus - (this.bonus0 / 150) * dt);
     if (this.look % 30 == 0) {
       const w = this.C.wind,
@@ -2537,6 +2614,8 @@ self.Round = class {
     if (fire) this.outAt = this.ft;
     const people = this.folk.some((f) => f.st == 'in' && this.crews.some((u) => u.st != 'lost')),
       hot = fire ? 1 : E.smoulderCount();
+    // only ruins still burn, and nothing else is in danger: nobody has to wait for that
+    this.ruins = fire && !E.fireInfo(0) && this.lull > 5 && this.boxed && !people && this.state.includes(3) && this.state.every((s) => s == 0 || s == 3) ? (this.ruins || 0) + dt : 0;
     this.hot = hot;
     this.quiet = fire ? 0 : this.quiet + dt;
     if (
@@ -2548,6 +2627,7 @@ self.Round = class {
       !(this.waves[0] && this.waves[0].on) &&
       ((this.quiet > 1.3 && E.emberCount() == 0 && !hot && (!people || this.quiet > 14)) ||
         this.quiet > 18 ||
+        this.ruins > 5 ||
         (this.ft > 170 && this.lull > 4 && !(this.bonus > 0)) ||
         this.ft > 260)
     )
@@ -2589,7 +2669,7 @@ self.Round = class {
     for (const f of this.folk) if (f.st == 'in') f.st = f.home !== undefined && this.state[f.home] == 3 ? 'hurt' : 'out'; // nobody is left waiting once the fire is out
     this.bill = L.b.map((b, i) => {
       const d = E.damage(b[6]),
-        k = KIND[b[0]],
+        k = kindOf(b),
         lost = this.state[i] == 3 || d > 0.55;
       return {
         name: k.name,

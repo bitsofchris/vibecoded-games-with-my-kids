@@ -53,15 +53,20 @@ const FLAME =
   CITY =
     '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M3 28V11h9v17zM14 28V3h13v25zM17 7h3v3h-3zm4.500 0h3v3h-3zM17 13h3v3h-3zm4.500 0h3v3h-3zM17 19h3v3h-3zm4.500 0h3v3h-3z" fill-rule="evenodd"/></svg>',
   LOCK = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M7 13V9a8 8 0 0 1 16 0v4h2v15H5V13zm4 0h8V9a4 4 0 0 0-8 0z"/></svg>',
-  KICON = { wild: FLAME, house: BLAZE, city: CITY, depot: TANK, camp: PERSON },
-  KNAME = { wild: 'Wildfire', house: 'House fire', city: 'City fire', depot: 'Tank yard', camp: 'People missing' };
+  BOAT = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M2 19h26l-4 8H6zM8 11h10v7H8zM20 5h2v13h-2z"/></svg>',
+  PINE_ = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M15 1l7 9h-4l6 8h-5l6 7H17v4h-4v-4H5l6-7H6l6-8H8z"/></svg>',
+  KICON = { wild: FLAME, house: BLAZE, city: CITY, depot: TANK, camp: PERSON, harbour: BOAT },
+  KNAME = { wild: 'Wildfire', house: 'House fire', city: 'City fire', depot: 'Tank yard', camp: 'People missing', harbour: 'Harbor fire' };
+const home_ = () => (L && L.water ? BOAT : HOUSE); // what the bar at the top counts
 const HOUSE = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M15 3L2 14h4v13h18V14h4z"/></svg>',
   SAFE =
     '<svg class="safe" viewBox="0 0 30 30" fill="currentColor"><path d="M15 2l12 4v9c0 7-6 11-12 13C9 26 3 22 3 15V6z"/><path d="M9 15l4 4 8-8" fill="none" stroke="#fff" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   star = (on) =>
     `<svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z" fill="${on ? '#ffb81c' : '#e0d0b4'}" stroke="${on ? '#c97d00' : '#c3b294'}" stroke-width="1.500" stroke-linejoin="round"/></svg>`;
+const PICON = { farm: FLAME, forest: PINE_, city: CITY, town: HOUSE, harbour: BOAT };
 ICON.engine = ICON.truck;
 ICON.crew = ICON.hose;
+ICON.fireboat = I('<path d="M3 25h38l-6 10H9z"/><path d="M13 14h14v9H13zM29 10l9-5 1 3-8 5z"/><path d="M17 7h5v6h-5z"/>');
 const UC = ['#ff8a3c', '#3fb7ff', '#ffd23a', '#c98bff', '#5fe08a', '#ff7eb0', '#fff3a8', '#8fd8ff', '#d8a070'],
   VC = ['#ffffff', '#b6f02c', '#1fd8c6', '#ff6257', '#c9a24a', '#9aa6ff'],
   hue = (u) => (u.no ? UC[(u.no - 1) % 9] : VC[round.units.filter((o) => !o.no).indexOf(u) % 6]),
@@ -207,7 +212,7 @@ function load(n, go) {
       sun.color.set(nt ? '#a9b8ff' : '#ffd9a4');
       hemi.intensity = nt ? 0.62 : 1.15;
       hemi.color.set(nt ? '#8797dd' : '#d9e2ff');
-      scene.background = nt ? skyN : skyD;
+      dress();
       buildMeshes();
       puffs = [];
       bitsA = [];
@@ -299,7 +304,10 @@ function sync(all) {
     t.image.data.set(U16(p, n));
     t.needsUpdate = true;
   };
-  if (all || round.ground.some((u) => u.dig)) c(bedT, E.bedTex(), NX * NZ * 4);
+  if (all || round.ground.some((u) => u.dig)) {
+    c(bedT, E.bedTex(), NX * NZ * 4);
+    sinkBed();
+  }
   if (all || E.info(0) > 0 || sync.w) {
     c(wetT, E.waterTex(), NX * NZ * 4);
     sync.w = E.info(0) > 0;
@@ -730,7 +738,7 @@ function makeUnits() {
         u.chute.visible = false;
       }
     } else if (u.kind == 'truck') {
-      g = add(u.type == 'engine' ? truckModel() : u.type == 'brush' ? brushModel() : tenderModel());
+      g = add(u.boat ? fireboatModel() : u.type == 'engine' ? truckModel() : u.type == 'brush' ? brushModel() : tenderModel());
       g.scale.setScalar((u.type == 'brush' ? 0.95 : 1) * (1 + u.l * 0.05));
     } else if (u.kind == 'dozer') g = add(dozerModel());
     else {
@@ -801,9 +809,11 @@ function vehicles(dt) {
       }
     }
     if (u.kind == 'truck') {
-      const y = gy(u.x, u.z);
+      const y = u.boat ? L.sea + Math.sin(time * 1.6) * 0.07 : gy(u.x, u.z);
       g.position.set(u.x, y + 0.05, u.z);
       g.rotation.y = u.yaw;
+      if (u.boat && u.moving && Math.random() < dt * 26)
+        puff(u.x + Math.sin(u.yaw) * 3 + (Math.random() - 0.5) * 2, y + 0.2, u.z + Math.cos(u.yaw) * 3 + (Math.random() - 0.5) * 2, 0.5, 1.7, 1.1, 0.5, [0.9, 0.96, 1], 0, 0.5);
       const bl = Math.floor(time * 5 + u.bay) % 2,
         dn = u.st == 'down';
       g.blue.visible = !!bl && !dn;
@@ -1623,6 +1633,36 @@ function hose(dt) {
   }
   return true;
 }
+// bits of paper in all colours
+function party(x, y, z, n) {
+  if (calm) n /= 3;
+  for (const c of [[1, 0.78, 0.15], [1, 0.32, 0.28], [0.3, 0.75, 1], [0.45, 0.88, 0.4], [1, 0.55, 0.85]]) chips3(x, y, z, Math.ceil(n / 5), c, 11, 0.34);
+}
+// the badge that counts the streak and fills up to turbo
+let comboT = 0,
+  comboK = '';
+function combo(dt) {
+  const q = round.run_,
+    e = $('combo'),
+    T = q.turbo > 0,
+    on = mode == 'play' && (T || q.n > 1),
+    k = on + '/' + q.n + '/' + T;
+  comboT = Math.max(0, comboT - dt);
+  if (k != comboK) {
+    comboK = k;
+    e.hidden = !on;
+    e.classList.toggle('turbo', T);
+    e.querySelector('b').textContent = T ? 'TURBO' : '×' + q.n;
+    document.body.classList.toggle('turbo', T && mode == 'play');
+  }
+  if (!on) return;
+  e.querySelector('u').style.width = (T ? q.turbo / TURBO.sec : q.fill / TURBO.need) * 100 + '%';
+  e.style.transform = `scale(${1 + comboT})`;
+  if (T && Math.random() < dt * 40) {
+    const u = round.ground.find((o) => o.finger && o.land && (o.wet || o.spray));
+    if (u) chips3(u.land.x, u.land.y + 0.6, u.land.z, 1, [[1, 0.85, 0.3], [0.5, 0.9, 1], [1, 0.6, 0.9]][(Math.random() * 3) | 0], 7, 0.24);
+  }
+}
 function doBlast() {
   if (!round || mode != 'play' || !round.lit) return;
   const M = round.me;
@@ -1738,15 +1778,32 @@ function react(ev) {
     const b = e.i !== undefined ? L.b[e.i] : 0,
       y = b ? E.groundAt(b[1], b[2]) + 7 : 0;
     if (e.k == 'lit') {
-      pop('House on fire!', b[1], y, b[2], 1);
+      pop(b.boat ? 'Boat on fire!' : 'House on fire!', b[1], y, b[2], 1);
       Snd.tone(520);
       Snd.tone(390, 0.16);
     } else if (e.k == 'out') {
-      pop(e.own ? 'Fire out!' : 'Saved!', b[1], y, b[2], 1);
-      Snd.tone(520);
-      Snd.tone(784, 0.1);
+      pop('SAVED!', b[1], y, b[2], 1);
+      party(b[1], y - 2, b[2], 40);
+      [523, 659, 784, 1046].forEach((f, i) => Snd.tone(f, i * 0.08));
+    } else if (e.k == 'knock') {
+      // the notes climb with the streak
+      const N = [0, 2, 4, 7, 9];
+      Snd.tone(392 * 2 ** ((N[(e.n - 1) % 5] + 12 * Math.min(2, ((e.n - 1) / 5) | 0)) / 12));
+      chips3(e.x, e.y, e.z, 7, [0.7, 0.92, 1], 6, 0.2);
+      if (e.n % 5 == 0) {
+        pop('×' + e.n + ' ' + ['Nice!', 'Super!', 'Wow!', 'Amazing!', 'Unstoppable!'][Math.min(4, e.n / 5 - 1)], e.x, e.y + 4, e.z, 1);
+        party(e.x, e.y + 1, e.z, 14);
+      }
+      comboT = 0.3;
+      navigator.vibrate?.(12);
+    } else if (e.k == 'turbo') {
+      pop('TURBO!', e.x, e.y + 5, e.z, 1);
+      party(e.x, e.y + 1, e.z, 30);
+      [392, 523, 659, 784, 1046, 1318].forEach((f, i) => Snd.tone(f, i * 0.05));
+      Snd.hiss();
+      if (!S.toldTurbo) (S.toldTurbo = 1), tell('TURBO! Extra strong water for a few seconds. Keep putting out flames to get it again', 5);
     } else if (e.k == 'lost') {
-      pop(e.own ? 'Burned down' : 'Lost', b[1], y, b[2]);
+      pop(b.boat ? 'It sank!' : e.own ? 'Burned down' : 'Lost', b[1], y, b[2]);
       shake = calm ? 0 : 0.25;
     } else if (e.k == 'burst') {
       // the window breaks, or the roof burns through
@@ -1765,7 +1822,7 @@ function react(ev) {
       Snd.tone(450, 0.12);
     } else if (e.k == 'go') {
       const f = L.folk.reduce((a, f) => a + f.n, 0);
-      tell(f ? `${f} ${f > 1 ? 'people' : 'person'} inside! One of the crew is running in. You spray!` : 'Put it out before it spreads', 5);
+      tell(L.water && (S.toldBoat || 0) < 2 ? ((S.toldBoat = (S.toldBoat || 0) + 1), 'Try the fireboat! It never runs out of water') : f ? `${f} ${f > 1 ? 'people' : 'person'} inside! One of the crew is running in. You spray!` : 'Put it out before it spreads', 5);
     } else if (e.k == 'seen') {
       const P = L.front,
         p = P[0] || L.fires[0];
@@ -1780,7 +1837,7 @@ function react(ev) {
       Snd.tone(494);
       Snd.tone(370, 0.14);
       Snd.tone(494, 0.28);
-      tell('Another building is about to burn. Send somebody!', 5);
+      tell(b.boat ? 'Another boat is about to burn. Send somebody!' : 'Another building is about to burn. Send somebody!', 5);
     } else if (e.k == 'cry') {
       const q = round.door(e.f);
       pop('Help!', q[0], 6, q[1], 1);
@@ -1984,7 +2041,7 @@ function makeFolk() {
   $('folk').innerHTML =
     round.folk.map((f) => `<div class="p">${PERSON}${f.n > 1 ? `<b>${f.n}</b>` : ''}</div>`).join('') +
     L.opts.map((o) => `<div class="odd">${Math.round(o.p * 20) * 5}%</div>`).join('') +
-    L.b.map(() => '<div class="hb" hidden><i>' + HOUSE + '<s><u></u></s></i><i class="f">' + FLAME + '<s><u></u></s></i></div>').join('');
+    L.b.map(() => '<div class="hb" hidden><i>' + home_() + '<s><u></u></s></i><i class="f">' + FLAME + '<s><u></u></s></i></div>').join('');
   folkEl = [...$('folk').children];
   for (const f of round.folk)
     if (f.home === undefined) {
@@ -2070,7 +2127,7 @@ function hud() {
       round.counted
         .map((i) => {
           const q = round.state[i];
-          return q == 0 && round.safe[i] ? SAFE : HOUSE.replace('<svg', '<svg class="s' + q + (round.smoke && round.smoke.i == i ? ' s1' : '') + '"');
+          return q == 0 && round.safe[i] ? SAFE : home_().replace('<svg', '<svg class="s' + q + (round.smoke && round.smoke.i == i ? ' s1' : '') + '"');
         })
         .join('') +
       own.map((i, k) => BLAZE.replace('<svg', `<svg class="own${k ? '' : ' first'} o${round.state[i]}"`)).join('') +
@@ -2124,6 +2181,19 @@ function hud() {
   }
   chips();
 }
+// the moment the last flame is out: paper in the air over everything that was saved
+function hurray() {
+  const e = document.createElement('b');
+  e.className = 'stamp';
+  e.textContent = 'FIRE OUT!';
+  $('pops').append(e);
+  setTimeout(() => e.remove(), 1900);
+  let k = 0;
+  L.b.forEach((b, i) => {
+    if (round.state[i] == 3) return;
+    setTimeout(() => mode == 'done' && (party(b[1], E.groundAt(b[1], b[2]) + 5, b[2], 30), Snd.tone(523 * 2 ** ([0, 4, 7, 12, 16, 19, 24, 28][k++ % 8] / 12))), 120 + i * 130);
+  });
+}
 // ---------- progress: stars open chapters, chapters open units ----------
 const total = () => Object.values(S.stars).reduce((a, m) => a + (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1), 0),
   chOpen = (c) => total() >= CHAPTERS[c - 1].stars || (S.skip || 1) >= c,
@@ -2142,6 +2212,7 @@ const shiftOpen = () => chOpen(3),
 let after = null;
 function finish() {
   mode = 'done';
+  if (round.won) hurray();
   finger = null;
   job = null;
   adj = null;
@@ -2166,6 +2237,17 @@ function finish() {
     if (r.won) S.jobs[C.extra] = undefined; // a new one takes its place
     if (r.won && C.extra > 1) S.hard = (S.hard || 0) + 1;
   } else S.stars[C.id] = old | bits;
+  // a little for the best streak, and the badges of this place
+  const best = r.won ? r.run_.best : 0,
+    bestPay = best > 4 ? Math.min(40, best) : 0,
+    record = best > (S.streak || 0) && best > 4,
+    at_ = placeOf(C),
+    b0 = badgeOf((S.won ??= {})[at_] || 0);
+  if (record) S.streak = best;
+  if (r.won) S.won[at_] = (S.won[at_] || 0) + 1;
+  const b1 = badgeOf(S.won[at_] || 0),
+    badge = b1 > b0 ? BADGE_PAY[b0] : 0;
+  star$ += bestPay + badge;
   S.money += pay_ + star$;
   const xp0 = S.xp;
   S.xp += callXp(r.won, r.stars, C.extra);
@@ -2184,14 +2266,14 @@ function finish() {
         : r.saved == r.counted.length
           ? 'Everyone is safe!'
           : 'Fire is out';
-    $('goals').innerHTML = r.goals.map((g, i) => `<li class="${g ? '' : 'no'}">${star(g)}<span>${goalText(C.goals[i])}</span></li>`).join('');
+    $('goals').innerHTML = r.goals.map((g, i) => `<li class="${g ? '' : 'no'}">${star(g)}<span>${goalText(C.goals[i], C)}</span></li>`).join('');
     const row = (n, v, l) => `<li class="${l ? 'lost' : ''}"><span>${n}</span><b>${v}</b></li>`;
     const up = r.bill.filter((b) => !b.lost && !b.own),
       gone = r.bill.filter((b) => b.lost && !b.own),
       own = r.bill.filter((b) => b.own);
     $('bill').innerHTML =
-      (up.length ? row(up.length > 1 ? up.length + ' buildings saved' : up[0].name + ' saved', '$' + up.reduce((a, b) => a + b.pay, 0)) : '') +
-      (gone.length ? row(gone.length > 1 ? gone.length + ' buildings lost' : gone[0].name + ' lost', '$0', 1) : '') +
+      (up.length ? row(up.length > 1 ? up.length + (L.water ? ' boats saved' : ' buildings saved') : up[0].name + ' saved', '$' + up.reduce((a, b) => a + b.pay, 0)) : '') +
+      (gone.length ? row(gone.length > 1 ? gone.length + (L.water ? ' boats lost' : ' buildings lost') : gone[0].name + ' lost', '$0', 1) : '') +
       own.map((b) => row('The burning ' + b.name.toLowerCase(), b.lost ? 'gone' : '$' + b.pay, b.lost)).join('') +
       (r.folkPay ? row('People carried out', '$' + r.folkPay) : '') +
       (r.tankPay ? row('Tanks kept cool', '$' + r.tankPay) : '') +
@@ -2203,7 +2285,9 @@ function finish() {
       (r.treePay ? row(r.treesUp + ' trees standing', '$' + r.treePay) : '') +
       (again ? row('Second visit', 'half pay') : '') +
       (C.extra > 1 && r.won ? row('Double pay', '$' + r.pay / 2) : '') +
-      (star$ ? row(`${nb} new star${nb > 1 ? 's' : ''}`, '$' + star$) : '');
+      (nb && !night && !C.extra ? row(`${nb} new star${nb > 1 ? 's' : ''}`, '$' + nb * (20 + 6 * C.ch)) : '') +
+      (best > 4 ? row(`Best streak ×${best}${record ? ', a record!' : ''}`, '$' + bestPay) : '') +
+      (badge ? row(`Badge: ${PLACES[at_].badge[b0]}`, '$' + badge) : '');
     $('news').textContent = opened
       ? `New chapter: ${opened}!`
       : night
@@ -2213,7 +2297,7 @@ function finish() {
         : !r.won
           ? 'Clear the first goal to move on'
           : '';
-    $('rank').innerHTML = rankBar(xp0).replace(/button/g, 'div') + (up_ ? `<p class="up">New rank: ${up_[0]}!<small>New at your station: ${up_[2][0].toLowerCase() + up_[2].slice(1)}</small></p>` : '');
+    $('rank').innerHTML = rankBar(xp0).replace(/button/g, 'div') + (up_ ? `<p class="up">New rank: ${up_[0]}!<small>New at your station: ${up_[2][0].toLowerCase() + up_[2].slice(1)}</small></p>` : '') + (badge ? `<p class="up badge m${b1}">${PICON[at_]}<span>${PLACES[at_].badge[b0]}<small>${['Bronze', 'Silver', 'Gold'][b0]} badge: ${BADGE_AT[b0]} calls won, ${PLACES[at_].name.toLowerCase()}</small></span></p>` : '');
     $('rank').className = '';
     $('next').hidden = !after;
     $('next').textContent = !r.won && !night ? 'Try again' : 'Next call';
@@ -2245,7 +2329,7 @@ function finish() {
         [523, 659, 784, 1046].forEach((f, i) => Snd.tone(f, i * 0.09));
       }, 700);
     }, 700);
-  }, 900);
+  }, r.won ? 1900 : 900);
 }
 // the three cards of the shop: what you have, and one button for the next thing
 const CARDS = [
@@ -2340,11 +2424,12 @@ function brief(C) {
     n = C.homes.length - (C.burn || 0),
     facts = [
       C.less ? 'one unit less' : '',
-      C.burn ? `${C.burn > 1 ? C.burn + ' buildings' : '1 building'} already burning` : '',
-      n + (n > 1 ? ' buildings to protect' : ' home to protect'),
+      C.burn ? `${C.burn > 1 ? C.burn + (C.kind == 'harbour' ? ' boats' : ' buildings') : C.kind == 'harbour' ? '1 boat' : '1 building'} already burning` : '',
+      C.kind == 'harbour' ? n + (n > 1 ? ' boats to protect' : ' boat to protect') : n + (n > 1 ? ' buildings to protect' : ' home to protect'),
       f ? `${f} ${f > 1 ? 'people' : 'person'} ${C.folk.lost ? 'to find' : 'inside'}` : '',
       C.tanks ? C.tanks + ' tanks' : '',
-      C.kind == 'city' || C.kind == 'depot' || C.kind == 'house' ? 'no digging' : C.wild ? 'no road' : '',
+      C.oil ? 'burning oil' : '',
+      C.kind == 'harbour' ? 'a fireboat for you' : C.kind == 'city' || C.kind == 'depot' || C.kind == 'house' ? 'no digging' : C.wild ? 'no road' : '',
       C.hydN === 0 ? 'no hydrants' : '',
       (C.fires || 0) > 1 ? C.fires + ' fires at once' : C.front >= 24 ? 'very wide fire' : '',
       C.wind[2] >= 6 ? 'fierce wind' : C.wind[2] >= 4.5 ? 'strong wind' : '',
@@ -2358,7 +2443,7 @@ function brief(C) {
       (C.waves || 0) > 1 ? 'fire from the sides' : '',
     ].filter(Boolean);
   $('sheet').innerHTML =
-    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `${C.extra ? 'Extra call' : 'Chapter ' + C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
+    `<div role="dialog" aria-label="${C.name}" class="brief"><div class="top"><i>${KICON[C.kind]}</i><div><h2>${C.name}</h2><p class="alarm">${FLAME.repeat(alarms(C))}<b>${alarms(C)}-alarm fire</b></p><p>${nt ? `Night shift, call ${C.shiftNo}` : `${C.extra ? 'Extra call' : 'Chapter ' + C.ch}: ${KNAME[C.kind]}`}</p></div></div><p class="say">${C.say}</p>${pages(C).length ? '<button class="sell how" data-how="1">Show me how</button>' : ''}<p class="facts">${facts.map((t) => `<span>${t}</span>`).join('')}</p><ul class="goals">${C.goals.map((g, i) => `<li>${star((m >> i) & 1)}<span>${goalText(g, C)}</span></li>`).join('')}</ul>${own(C.tip) || D.open > chNow() ? '' : `<p class="tip">${ICON[C.tip]}<span>Would help here: <b>${D.name}</b></span></p>`}<div id="send"></div><button class="sell" data-close="1">Not yet</button></div>`;
   $('sheet').hidden = false;
   $('sheet').call = C;
   // the same call again: the same units. Otherwise choose anew, unless everybody fits anyway
@@ -2407,20 +2492,23 @@ function dispatch(C) {
 const boardOpen = () => LEVELS.filter((C) => S.stars[C.id] & 1).length >= 3 || (S.skip || 1) > 1,
   extra = (l) => {
     S.jobs ??= {};
-    S.jobs[l] ??= (Math.random() * 99999) | 0;
-    const c = nextCall();
+    const c = nextCall(),
+      taken = [c && placeOf(c), S.jobs[3 - l] !== undefined && extraPlace(3 - l, S.jobs[3 - l])];
+    // three calls in three different places
+    while (S.jobs[l] === undefined || S.jobs[l] === null || (S.jobs[l].fresh && taken.includes(extraPlace(l, S.jobs[l].seed)))) S.jobs[l] = { seed: (Math.random() * 99999) | 0, fresh: 1 };
+    if (S.jobs[l].fresh) S.jobs[l] = S.jobs[l].seed;
     return extraCall(l, c && !S.stars[c.id] ? c.h : LEVELS[chNow() * 5 - 1].h, S.jobs[l], S.hard || 0);
   };
 let offers = [];
 function board() {
   offers = [nextCall() || nightCall(), extra(1), extra(2)];
   save();
-  const small = (C) => (C.extra ? C.twists.join(' + ') : C.shiftNo ? 'Night shift, call ' + C.shiftNo : C.say),
+  const small = (C) => (C.extra ? PLACES[placeOf(C)].name + ': ' + C.twists.join(', ').toLowerCase() : C.shiftNo ? 'Night shift, call ' + C.shiftNo : C.say),
     pays = (C) => (C.extra ? (C.extra > 1 ? 'Double pay' : '') : C.shiftNo ? 'Best ' + (S.shiftBest || 0) : starN(S.stars[C.id] || 0));
   $('sheet').innerHTML =
     '<div role="dialog" aria-label="Which call?" class="board"><h2>Which call?</h2>' +
     offers
-      .map((C, i) => `<button data-offer="${i}" class="l${C.extra || 0}"><i>${KICON[C.kind]}</i><span><b>${C.name}</b><small>${small(C)}</small></span><em>${pays(C)}</em></button>`)
+      .map((C, i) => `<button data-offer="${i}" class="l${C.extra || 0} p-${placeOf(C)}"><i>${C.kind == 'house' || C.kind == 'depot' ? KICON[C.kind] : PICON[placeOf(C)]}</i><span><b>${C.name}</b><small>${small(C)}</small></span><em>${pays(C)}</em></button>`)
       .join('') +
     '<button class="sell" data-close="1">Back</button></div>';
   $('sheet').hidden = false;
@@ -2429,7 +2517,13 @@ function board() {
 function ranks() {
   const r = rankOf(S.xp);
   $('sheet').innerHTML =
-    '<div role="dialog" aria-label="Ranks" class="ranks"><h2>Your ranks</h2><p>Every call you answer counts, won or lost.</p><ol>' +
+    '<div role="dialog" aria-label="Ranks" class="ranks"><h2>Your badges</h2><ul class="badges">' +
+    PLACE_ORDER.map((p) => {
+      const n = (S.won || {})[p] || 0,
+        b = badgeOf(n);
+      return `<li class="m${b}">${PICON[p]}<b>${PLACES[p].name}</b><small>${b > 2 ? 'All won!' : `${n} of ${BADGE_AT[b]} calls`}</small></li>`;
+    }).join('') +
+    '</ul><h2>Your ranks</h2><p>Every call you answer counts, won or lost.</p><ol>' +
     RANKS.map((q, i) => `<li class="${i < r ? 'on' : i == r ? 'next' : ''}"><b class="no">${i + 1}</b><span>${q[0]}</span><small>${q[2] || 'You start here'}</small></li>`).join('') +
     '</ol><button class="sell" data-close="1">Close</button></div>';
   $('sheet').hidden = false;
@@ -2946,7 +3040,9 @@ function tick(dt) {
   }
   effects(dt);
   vehicles(dt);
+  decoTick(calm ? 0 : time, dt);
   const mine = hose(dt);
+  combo(dt);
   bubbleTick(dt);
   sightTick(dt);
   shake = Math.max(0, shake - dt);

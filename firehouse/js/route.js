@@ -27,6 +27,14 @@ function route(R, x0, z0, x1, z1, car) {
       else c += Math.max(0, E.heatAt(x, z) - 6) * (car ? 0.05 : 0.35);
       cost[k * GX + i] = c;
     }
+  // water: only the fireboat goes there, and it goes nowhere else
+  if (L.water)
+    for (let k = 0; k < GZ; k++)
+      for (let i = 0; i < GX; i++) {
+        const x = (i + 0.5) * GS,
+          z = (k + 0.5) * GS;
+        if (car == 'boat' ? !L.water(x, z, 1.3) || x < 1 || x > 59 : L.water(x, z)) cost[k * GX + i] = 1e6;
+      }
   const block = (x, z, r) => {
     for (let k = Math.max(0, ((z - r) / GS) | 0); k <= Math.min(GZ - 1, ((z + r) / GS) | 0); k++)
       for (let i = Math.max(0, ((x - r) / GS) | 0); i <= Math.min(GX - 1, ((x + r) / GS) | 0); i++)

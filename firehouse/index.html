@@ -11,7 +11,7 @@
 <body>
 <a href="../" id="arcade" aria-label="Back to Arcade">🏠</a>
 <canvas id="view" tabindex="0" aria-label="A town seen from above. Tap a home or a spot to send the chosen unit there, hold to spray. Number keys choose a unit, arrow keys move the pointer, Space gives the order."></canvas>
-<div id="pops"></div><div id="folk"></div>
+<div id="pops"></div><div id="combo" hidden><b></b><i><u></u></i></div><div id="folk"></div>
 <svg id="hand" hidden viewBox="0 0 64 64" aria-hidden="true"><path d="M22 6c4-2 8 0 9 4l4 15 3-1c3-1 5 0 6 2 3-2 6-1 7 2 4-1 6 1 7 4l3 12c2 8-3 15-11 17l-7 2c-6 1-10-1-14-5L15 44c-3-4 1-9 6-6l6 4-9-29c-1-3 1-6 4-7z" fill="#fff" stroke="#2a1a16" stroke-width="3.500" stroke-linejoin="round"/></svg>
 <header id="hud" hidden><button class="sq" id="back" aria-label="Back to the station"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg></button><div id="homes" role="status"></div><div id="wind"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4v23M7 18l9 9 9-9"/></svg><span></span></div></header>
 <div id="bar" hidden><div id="tell" role="status"></div><div id="strip"><div id="phase"><b><i></i><span></span></b></div><button id="early" hidden></button><div id="meter" hidden aria-label="Fire strength"><svg viewBox="0 0 30 30" fill="currentColor" aria-hidden="true"><path d="M15 1c2 7 10 9 10 18a10 10 0 0 1-20 0c0-4 2-6 4-9 1 3 2 4 3 4 2-4 2-8 3-13z"/></svg><i><u></u></i><em></em><b></b></div><div id="acts"></div><button id="blast" hidden aria-label="Water blast"><i></i><svg viewBox="0 0 44 40" fill="currentColor" aria-hidden="true"><path d="M22 1l4 9 9-5-3 10 11 1-9 7 7 8-11-1 1 9-9-6-8 6 0-10-11 2 7-9-9-6 11-2-4-9 10 5z"/></svg><b></b></button></div><nav id="tools" aria-label="Units"></nav></div>
@@ -27,6 +27,7 @@
 <script src="js/core.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/scene.js"></script>
+<script src="js/places.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

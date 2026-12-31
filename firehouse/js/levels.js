@@ -13,8 +13,13 @@ const KIND = {
   3: { name: 'Flats', pay: 140, w: 8, d: 8 },
   4: { name: 'Barn', pay: 70, w: 8, d: 7.5 },
   5: { name: 'Shed', pay: 30, w: 4, d: 3.6 },
+  // boats: a cabin that burns (t = the building it is made of) on a hull of hw by hd that does not
+  6: { name: 'Fishing boat', pay: 60, w: 4, d: 5, t: 5, hw: 5.6, hd: 10 },
+  7: { name: 'House boat', pay: 80, w: 5, d: 6.4, t: 0, hw: 6.6, hd: 11.5 },
+  8: { name: 'Ferry', pay: 130, w: 6.6, d: 11, t: 2, hw: 8.4, hd: 17.5 },
 };
 self.KIND = KIND;
+self.kindOf = (b) => KIND[b.boat || b[0]];
 // every kind of unit; each number list is level 1, 2, 3; open = the chapter that brings it to the shop
 self.UNITS = {
   crew: {
@@ -73,6 +78,20 @@ self.UNITS = {
     cap: [650, 950, 1400],
     reach: [25, 30, 38],
     v: [10, 11, 12],
+  },
+  // not for sale: waits at the pier on every call in the harbour, and never runs dry
+  fireboat: {
+    name: 'Fireboat',
+    short: 'Fireboat',
+    kind: 'truck',
+    off: true,
+    boat: true,
+    cost: [0],
+    say: 'All the water in the sea',
+    flow: [20, 32, 48],
+    cap: [500, 700, 900],
+    reach: [20, 24, 28],
+    v: [7, 8.5, 10],
   },
   tender: {
     name: 'Water tender',
@@ -288,13 +307,13 @@ self.alarms = (C) => Math.min(6, 1 + (((C.h || 0) / 4) | 0));
 self.dispatchCap = (C, kit) => Math.max(1, alarms(C) + ((kit && kit.radio) || 0) - (C.less || 0));
 // how well a unit suits a call: 0 = no use there, 1 = meh, 2 = fine, 3 = just right, and a few words why
 self.suits = (C, t) => {
-  const town = C.kind == 'city' || C.kind == 'depot',
+  const town = C.kind == 'city' || C.kind == 'depot' || C.kind == 'harbour',
     digs = !town && !!C.front && C.kind != 'house',
     folk = C.folk ? (C.folk.own || 0) + (C.folk.near || 0) + (C.folk.lost || 0) : 0,
     tall = C.homes.includes(3);
   if (t == 'crew') return folk > 1 ? [3, 'Carries people out'] : digs ? [2, 'Digs and sprays'] : [2, 'One more hose'];
   if (t == 'jumpers') return C.wild ? [3, 'Lands anywhere'] : folk > 1 ? [3, 'Carries people out'] : [2, 'Digs and sprays'];
-  if (t == 'brush') return C.folk && C.folk.lost ? [3, 'Finds lost people fast'] : C.wild ? [3, 'Needs no road'] : town ? [1, 'Small hose for a town'] : [2, 'Quick, goes anywhere'];
+  if (t == 'brush') return C.folk && C.folk.lost ? [3, 'Finds lost people fast'] : C.wild ? [3, 'Needs no road'] : town ? [1, C.kind == 'harbour' ? 'Small hose' : 'Small hose for a town'] : [2, 'Quick, goes anywhere'];
   if (t == 'engine') return C.wild ? [0, 'No road: too slow'] : tall ? [3, 'Reaches tall buildings'] : town || C.kind == 'house' ? [3, 'Strongest hose'] : [2, 'Strong, stays on the road'];
   if (t == 'tender') return C.hydN === 0 ? [3, 'No hydrants there!'] : C.wild ? [2, 'Water is far away'] : [1, 'Hydrants are close'];
   if (t == 'dozer') return !digs ? [0, 'Nothing to dig there'] : C.front >= 20 ? [3, 'Wide fire: long lines'] : [2, 'Digs long lines'];
@@ -314,7 +333,23 @@ const G = {
   tanks: 'No tank blows up',
   trees: 'Keep the trees standing',
 };
-self.goalText = (g) =>
+// where a call is: it decides how the map is laid out and what it looks like (scene.js, dress)
+self.PLACES = {
+  farm: { name: 'Countryside', badge: ['Farm hand', 'Field hero', 'Harvest hero'] },
+  forest: { name: 'Deep forest', badge: ['Ranger', 'Smoke spotter', 'Forest hero'] },
+  city: { name: 'The city', badge: ['Street hero', 'Ladder hero', 'Skyline hero'] },
+  town: { name: 'The town', badge: ['Good neighbor', 'Block captain', 'Town hero'] },
+  harbour: { name: 'The harbor', badge: ['Deckhand', 'First mate', 'Sea captain'] },
+};
+self.PLACE_ORDER = ['farm', 'forest', 'city', 'town', 'harbour'];
+self.placeOf = (C) =>
+  C.place || (C.kind == 'harbour' ? 'harbour' : C.kind == 'city' || C.kind == 'depot' ? 'city' : C.grid ? 'town' : C.kind == 'camp' || (C.wild && (C.woods || 0) > 2) ? 'forest' : 'farm');
+// calls won in one place earn its three badges
+self.BADGE_AT = [3, 10, 25];
+self.BADGE_PAY = [50, 150, 400];
+self.badgeOf = (n) => BADGE_AT.filter((k) => n >= k).length;
+self.goalText = (g, C) => (C && C.kind == 'harbour' ? goalText_(g).replace('building', 'boat') : goalText_(g));
+const goalText_ = (g) =>
   g[0] == 'time'
     ? `Fire out in ${Math.floor(g[1] / 60)}:${String(g[1] % 60).padStart(2, '0')}`
     : g[0] == 'trees'
@@ -327,10 +362,10 @@ self.goalText = (g) =>
             ? 'Save the home'
             : G[g[0]];
 self.CHAPTERS = [
-  { name: 'Small town', stars: 0, say: 'Grass fires at the edge of town' },
+  { name: 'Small town', stars: 0, say: 'Grass fires, a kitchen, and a boat' },
   { name: 'Farm country', stars: 7, say: 'Dry fields, turning wind, water far away' },
-  { name: 'The city', stars: 16, say: 'Pavement everywhere. No digging, tall buildings, people inside' },
-  { name: 'Back country', stars: 26, say: 'No roads. Find people, bring your own water' },
+  { name: 'The city', stars: 16, say: 'Tall buildings, people inside, and the fuel dock' },
+  { name: 'Deep forest', stars: 26, say: 'Thick woods, no roads, people to find' },
   { name: 'Fire season', stars: 37, say: 'Everything at once' },
 ];
 const LEVELS = [
@@ -400,22 +435,19 @@ const LEVELS = [
     say: 'An ember glows before it catches. Wet it in time.',
   },
   {
-    name: 'Gas tank',
-    kind: 'wild',
+    name: 'Boat fire',
+    kind: 'harbour',
     h: 4,
-    embers: 1,
-    gap: 14,
-    front: 16,
-    homes: [0, 1, 0, 5],
-    wind: [0.3, 1, 4.6],
-    dry: 1.05,
-    brush: 2,
-    woods: 1,
-    gas: 2,
-    seed: 3066,
-    goals: [['half'], ['all'], ['time', 30]],
+    homes: [6, 7, 6],
+    burn: 1,
+    oil: 1,
+    later: [20],
+    folk: { own: 1 },
+    wind: [0.3, 1, 3.4],
+    seed: 3071,
+    goals: [['half'], ['all'], ['time', 75]],
     tip: 'engine',
-    say: 'Hot gas tanks explode. Keep them wet.',
+    say: 'A boat is burning at the pier! You get a fireboat, with all the water in the sea.',
   },
   // 2: farm country
   {
@@ -454,22 +486,24 @@ const LEVELS = [
     say: 'A barn is burning in dry hay. Stop it before the fields go.',
   },
   {
-    name: 'Dry well',
+    name: 'Deep woods',
     kind: 'wild',
     h: 7,
+    place: 'forest',
+    thick: 1,
     embers: 2,
     gap: 14,
     front: 22,
-    homes: [0, 4, 1, 5],
+    homes: [0, 5, 0, 5],
     hydN: 0,
     wind: [0.4, 1, 5],
-    dry: 1.15,
-    brush: 3,
-    woods: 1,
+    dry: 1.1,
+    brush: 2,
+    woods: 4,
     seed: 6304,
     goals: [['half'], ['all'], ['time', 55]],
     tip: 'tender',
-    say: 'No hydrants here. A water tender brings its own.',
+    say: 'Burning trees are tall and hot. No hydrants here, so a water tender helps.',
   },
   {
     name: 'Wide open',
@@ -515,6 +549,7 @@ const LEVELS = [
   {
     name: 'Corner shop',
     kind: 'city',
+    plan: 'cross',
     h: 7,
     homes: [2, 1, 0, 1],
     burn: 1,
@@ -557,6 +592,7 @@ const LEVELS = [
   {
     name: 'Tall flats',
     kind: 'city',
+    plan: 'park',
     h: 11,
     homes: [3, 1, 3, 2, 1],
     burn: 1,
@@ -570,19 +606,20 @@ const LEVELS = [
     say: 'Four people upstairs. Only engines and helicopters reach the roof.',
   },
   {
-    name: 'Fuel depot',
-    kind: 'depot',
+    name: 'Fuel dock',
+    kind: 'harbour',
     h: 11,
-    tanks: 9,
-    homes: [2, 1, 3, 2, 1],
+    tanks: 5,
+    oil: 2,
+    homes: [7, 6, 8, 6, 7],
     burn: 2,
     folk: { own: 2 },
     wind: [-0.3, 1, 5],
-    later: [24, 48],
+    later: [30],
     seed: 9511,
-    goals: [['half'], ['all'], ['tank', 2]],
+    goals: [['half'], ['all'], ['tank', 1]],
     tip: 'foam',
-    say: 'Two buildings burning beside nine tanks.',
+    say: 'Burning oil floats between the boats. Keep the fuel tanks cool!',
   },
   // 4: back country
   {
@@ -590,6 +627,8 @@ const LEVELS = [
     kind: 'camp',
     h: 9,
     wild: 1,
+    place: 'forest',
+    thick: 1,
     embers: 2,
     gap: 14,
     front: 22,
@@ -599,7 +638,7 @@ const LEVELS = [
     wind: [0.3, 1, 5],
     dry: 1.15,
     brush: 3,
-    woods: 3,
+    woods: 2,
     seed: 10112,
     goals: [['folk'], ['all'], ['time', 62]],
     tip: 'jumpers',
@@ -610,6 +649,8 @@ const LEVELS = [
     kind: 'wild',
     h: 10,
     wild: 1,
+    place: 'forest',
+    thick: 1,
     steep: 2.2,
     embers: 2,
     gap: 13,
@@ -631,6 +672,8 @@ const LEVELS = [
     kind: 'camp',
     h: 12,
     wild: 1,
+    place: 'forest',
+    thick: 1,
     hydN: 0,
     embers: 3,
     gap: 12,
@@ -652,6 +695,8 @@ const LEVELS = [
     kind: 'wild',
     h: 12,
     wild: 1,
+    place: 'forest',
+    thick: 1,
     embers: 3,
     gap: 12,
     front: 30,
@@ -671,6 +716,8 @@ const LEVELS = [
     kind: 'camp',
     h: 14,
     wild: 1,
+    place: 'forest',
+    thick: 1,
     steep: 2.4,
     embers: 4,
     gap: 11,
@@ -714,29 +761,31 @@ const LEVELS = [
     say: 'Hot, dry, and the wind keeps turning.',
   },
   {
-    name: 'Edge of town',
+    name: 'Fire in the town',
     kind: 'wild',
     h: 17,
     town: 1,
+    grid: 1,
     embers: 4,
     gap: 11,
     front: 32,
-    homes: [2, 1, 3, 0, 2, 1],
+    homes: [0, 1, 0, 2, 0, 1, 0, 0],
     folk: { near: 4 },
     wind: [-0.4, 1, 6.4],
     waves: 2,
-    dry: 1.35,
+    dry: 1.3,
     brush: 3,
-    woods: 2,
-    gas: 3,
+    woods: 3,
+    gas: 2,
     seed: 11218,
     goals: [['save', 5], ['folk'], ['all']],
     tip: 'heli',
-    say: 'The grass fire has reached the city. Clear the buildings in its way.',
+    say: 'The forest fire has reached the first gardens. Save the town!',
   },
   {
     name: 'Old town',
     kind: 'city',
+    plan: 'cross',
     h: 16,
     homes: [0, 2, 0, 0, 1, 0, 3, 0],
     burn: 3,
@@ -750,31 +799,31 @@ const LEVELS = [
     say: 'Two fires in the oldest streets, and a strong wind.',
   },
   {
-    name: 'Powder keg',
-    kind: 'depot',
+    name: 'Harbor on fire',
+    kind: 'harbour',
     h: 18,
-    tanks: 12,
-    homes: [2, 1, 2, 3, 1],
+    tanks: 6,
+    oil: 4,
+    homes: [8, 7, 6, 7, 8, 6],
     burn: 2,
     folk: { own: 2, near: 2 },
-    grassy: 1,
-    front: 18,
     wind: [0.3, 1, 6],
-    later: [20, 42],
+    later: [24, 46],
     seed: 11420,
     night: 1,
-    goals: [['half'], ['folk'], ['tank', 3]],
+    goals: [['half'], ['folk'], ['tank', 2]],
     tip: 'foam',
-    say: 'Twelve tanks, fire inside and fire outside.',
+    say: 'Two ferries, six fuel tanks, and oil burning on the water.',
   },
   {
     name: 'Firestorm',
     kind: 'wild',
+    grid: 1,
     h: 23,
     embers: 6,
     gap: 9,
     front: 34,
-    homes: [1, 0, 2, 0, 1, 4],
+    homes: [1, 0, 2, 0, 1, 0, 4, 0],
     folk: { near: 4 },
     fires: 3,
     waves: 3,
@@ -811,11 +860,13 @@ LEVELS.forEach((l, i) => {
 });
 self.LEVELS = LEVELS;
 // ---------- the night shift: calls made up on the spot, each harder than the one before ----------
-self.shiftCall = (k, seed) => {
+self.shiftCall = (k, seed, at) => {
   const r = rng(seed * 7919 + k * 977 + 5),
     pick = (a) => a[(r() * a.length) | 0],
     h = 5 + k * 2,
-    kind = pick(k < 2 ? ['wild', 'wild', 'house'] : ['wild', 'wild', 'house', 'city', 'depot', 'camp']),
+    pool = { farm: ['wild', 'wild', 'house'], forest: ['wild', 'camp'], city: ['city', 'city', 'depot'], town: ['wild'], harbour: ['harbour'] },
+    kind = pick(at ? pool[at] : k < 2 ? ['wild', 'wild', 'house', 'harbour'] : ['wild', 'wild', 'house', 'city', 'depot', 'camp', 'harbour', 'harbour']),
+    where = at || (kind == 'wild' && r() < 0.35 ? 'town' : null),
     hm = Math.min(1, h / 18),
     n = Math.min(kind == 'city' ? 8 : 6, (kind == 'house' ? 3 : 4) + ((h / 6) | 0)),
     w = 4.2 + h * 0.18 + r(),
@@ -831,8 +882,9 @@ self.shiftCall = (k, seed) => {
       city: [0, 1, 2, 0, 3, 0, 1, 2],
       depot: [2, 1, 2, 3, 1, 2],
       camp: [5, 0, 5, 0, 1, 5],
-    }[kind].slice(0, n),
-    wild = kind == 'camp' || (kind == 'wild' && r() < 0.3),
+      harbour: [6, 7, 6, 8, 7, 6],
+    }[kind].slice(0, where == 'town' ? 6 : n),
+    wild = kind == 'camp' || at == 'forest' || (kind == 'wild' && !where && r() < 0.3),
     c = {
       n: 100 + k,
       shift: shift.length ? shift : undefined,
@@ -857,9 +909,13 @@ self.shiftCall = (k, seed) => {
       seed: (((seed * 131 + k * 7717) % 99991) + 99991) % 99991 + 500,
       shiftNo: k + 1,
     };
-  if (kind == 'house' || kind == 'city' || kind == 'depot') {
+  if (where == 'town') Object.assign(c, { grid: 1, town: 1, homes: h > 14 ? [0, 1, 0, 2, 0, 1, 0, 0] : [0, 1, 0, 0, 2, 0], wild: false, hay: false, steep: 1 });
+  if (kind == 'camp' || at == 'forest') Object.assign(c, { place: 'forest', thick: 1, woods: Math.max(3, c.woods), hay: false });
+  if (kind == 'city' && r() < 0.6) c.plan = r() < 0.5 ? 'cross' : 'park';
+  if (kind == 'house' || kind == 'city' || kind == 'depot' || kind == 'harbour') {
     Object.assign(c, { burn: 1 + (h > 12), folk: { own: 1 + ((h / 5) | 0), near: h > 10 ? 2 : 0 }, front: 0, fires: 0, embers: 0, waves: 0, gas: 0 });
     if (kind == 'depot') c.tanks = 4 + Math.min(8, (h / 2) | 0);
+    if (kind == 'harbour') (c.oil = Math.min(4, (h / 6) | 0)), (c.tanks = h > 8 ? 4 : 0), (c.hydN = undefined);
     if (kind != 'house') c.later = Array.from({ length: Math.min(4, (h / 6) | 0) }, (_, i) => 24 + i * Math.max(14, 24 - h * 0.4));
   }
   if (kind == 'camp') c.folk = { lost: 2 + (h > 10), near: h > 8 ? 2 : 0 };
@@ -869,9 +925,12 @@ self.shiftCall = (k, seed) => {
     city: 'City fire',
     depot: 'Tank fire',
     camp: 'People missing',
+    harbour: h > 9 ? 'Ferry fire' : 'Boat fire',
   }[kind];
+  if (where == 'town') c.name = 'Town in danger';
+  else if (at == 'forest' && kind == 'wild') c.name = 'Deep woods';
   c.goals = [c.folk && c.folk.lost ? ['folk'] : ['half'], ['all'], kind == 'depot' ? ['tank', 2] : ['calm']];
-  c.tip = { wild: 'dozer', house: 'crew', city: 'engine', depot: 'foam', camp: 'jumpers' }[kind];
+  c.tip = { wild: 'dozer', house: 'crew', city: 'engine', depot: 'foam', camp: 'jumpers', harbour: 'engine' }[kind];
   c.say = 'Night shift. Clear the first goal to keep going.';
   return c;
 };
@@ -883,14 +942,17 @@ self.TWISTS = {
   less: ['One unit less', (C) => (C.less = 1)],
   gas: ['Gas tanks', (C) => (C.gas = (C.gas || 0) + 2)],
   hay: ['Hay bales', (C) => (C.hay = true)],
+  oil: ['Oil on the water', (C) => (C.oil = (C.oil || 0) + 2)],
   people: ['Full house', (C) => (C.folk.own += 2)],
 };
+// an extra call takes you to a place of its own; the page picks the seeds so that the three offers are in three places
+self.extraPlace = (level, seed) => PLACE_ORDER[(((seed * 31 + level * 7) % 5) + 5) % 5];
 // hard = how many tough ones were won so far: each makes the next a little harder
 self.extraCall = (level, h, seed, hard = 0) => {
   const r = rng(seed * 613 + level),
-    C = shiftCall(Math.max(-1, Math.round((h - 5 + (level > 1 ? 5 + Math.min(16, hard * 0.7) : 0)) / 2)), seed),
+    C = shiftCall(Math.max(-1, Math.round((h - 5 + (level > 1 ? 5 + Math.min(16, hard * 0.7) : 0)) / 2)), seed, extraPlace(level, seed)),
     grass = !!C.front,
-    can = ['storm', 'night', ...(C.wild || C.hydN === 0 ? [] : ['dry']), ...(alarms(C) > 1 ? ['less'] : []), ...(grass ? ['gas', 'hay'] : []), ...(C.folk && C.folk.own ? ['people'] : [])];
+    can = ['storm', 'night', ...(C.kind == 'harbour' ? ['oil'] : C.wild || C.hydN === 0 ? [] : ['dry']), ...(alarms(C) > 1 ? ['less'] : []), ...(grass ? ['gas', 'hay'] : []), ...(C.folk && C.folk.own ? ['people'] : [])];
   delete C.shiftNo;
   C.night = false;
   C.hay = C.hay && !grass;
@@ -910,6 +972,11 @@ self.extraCall = (level, h, seed, hard = 0) => {
 // ---------- older saves ----------
 // a rank for players from before there were ranks
 self.upgradeRank = (S) => {
+  // calls won in each place, for the badges
+  if (!S.won) {
+    S.won = {};
+    for (const C of LEVELS) if ((S.stars || {})[C.id] & 1) S.won[placeOf(C)] = (S.won[placeOf(C)] || 0) + 1;
+  }
   if (S.xp === undefined) S.xp = Object.values(S.stars || {}).reduce((a, m) => a + 10 + 5 * ((m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1)), 0) + ((S.shiftBest || 0) * 15);
   return S;
 };
@@ -987,7 +1054,8 @@ self.upgradeCampaign = (o) => {
 };
 // ---------- lay out one call; returns everything the page needs to draw it. All of it fits on one screen ----------
 self.buildCall = (E, C) => {
-  const city = C.kind == 'city' || C.kind == 'depot',
+  const sea = C.kind == 'harbour',
+    city = C.kind == 'city' || C.kind == 'depot' || sea,
     N = C.homes.length,
     r = rng(C.seed);
   let W = [34, 37, 40, 43, 45, 46, 46, 46][Math.min(7, N - 1)],
@@ -995,34 +1063,66 @@ self.buildCall = (E, C) => {
   if (C.kind == 'house') (W = Math.max(38, W - 2)), (H = W * 1.42);
   // city: two rows of buildings, wall to wall, along a straight street
   let plan = null;
+  const gapAt = [];
   if (city) {
     const col = [[], []],
       len = [0, 0];
     C.homes.forEach((t) => {
       const s = len[0] <= len[1] ? 0 : 1;
       col[s].push(t);
-      len[s] += KIND[t].d + (C.gapz || 1.7);
+      len[s] += (KIND[t].hd || KIND[t].d) + (C.gapz || 1.7);
     });
-    W = C.kind == 'depot' ? 42 : 36;
+    // a street that crosses, or a park on one side: a gap in the rows
+    const cut = [C.plan == 'cross' ? 7.4 : 0, C.plan == 'cross' ? 7.4 : C.plan == 'park' ? 11 : 0];
+    len[0] += cut[0];
+    len[1] += cut[1];
+    W = C.kind == 'depot' ? 42 : sea ? 41 : 36;
     H = Math.max(W * 1.35, Math.max(...len) + 15);
     plan = [];
     col.forEach((q, s) => {
+      const n = q.length >> 1,
+        l0 = q.slice(0, n).reduce((a, t) => a + KIND[t].d + (C.gapz || 1.7), 0);
       let z = 48 - len[s] / 2 + (C.kind == 'depot' ? 2 : 1);
-      for (const t of q) {
-        const k = KIND[t];
-        plan.push([t, 30 + (s ? 1 : -1) * (k.w / 2 + 4.1), z + k.d / 2, k.w, k.d, 0]);
-        z += k.d + (C.gapz || 1.7);
-      }
+      if (cut[0]) z = 49 - cut[0] / 2 - l0 + 0.8; // the gap has to be in the same place on both sides
+      q.forEach((t, i) => {
+        const k = KIND[t],
+          d = k.hd || k.d;
+        if (cut[s] && i == n) {
+          gapAt[s] = [z - 1.7, z + cut[s]];
+          z += cut[s];
+        }
+        const b = [k.t ?? t, 30 + (s ? 1 : -1) * (sea ? k.hw / 2 + 5.1 : k.w / 2 + 4.1), z + d / 2 + (sea ? 0.6 : 0), k.w, k.d, 0];
+        if (k.hd) (b.boat = t), (b.hull = [k.hw, k.hd]);
+        plan.push(b);
+        z += d + (C.gapz || 1.7);
+      });
     });
+    if (cut[0]) {
+      const e = Math.max(...plan.map((b) => Math.abs(b[2] - 48) + b[4] / 2));
+      H = Math.max(H, e * 2 + 9);
+    }
   }
   const X0 = 30 - W / 2,
     X1 = 30 + W / 2,
     Z0 = 48 - H / 2,
     Z1 = 48 + H / 2,
     L = { ...C, area: [X0, Z0, X1, Z1], road: [], b: [], trees: [], gasAt: [], city, cars: [], noDig: city || C.kind == 'house' };
-  const x0 = city ? 30 : 26 + r() * 8,
+  if (C.plan == 'cross') L.cross = (gapAt[0][0] + gapAt[0][1]) / 2;
+  if (C.plan == 'park') L.park = [34.6, gapAt[1][0] + 0.6, X1 - 1.5, gapAt[1][1] - 0.6];
+  if (sea) {
+    // the pier runs up the middle; everything else inside the map is water
+    L.pier = [25.5, Z0 + 2, 34.5];
+    L.gang = plan.map((b) => [Math.min(b[1], 30 + Math.sign(b[1] - 30) * 4.4), b[2] - 0.8, Math.max(b[1], 30 + Math.sign(b[1] - 30) * 4.4), b[2] + 0.8]);
+    // is this water? m = keep this far away from the pier and the boats
+    L.water = (x, z, m = 0) =>
+      !(x > 25.5 - m && x < 34.5 + m && z > Z0 + 2 - m) &&
+      z < Z1 + 1 - m &&
+      !plan.some((b) => Math.abs(x - b[1]) < b.hull[0] / 2 + m && Math.abs(z - b[2]) < b.hull[1] / 2 + m) &&
+      !L.gang.some((g) => x > g[0] - m && x < g[2] + m && z > g[1] - m && z < g[3] + m);
+  }
+  const x0 = city || C.grid ? 30 : 26 + r() * 8,
     a = r() * 6,
-    am = city ? 0 : 3.6,
+    am = city || C.grid ? 0 : 3.6,
     rx = (z) => x0 + am * Math.sin(z * 0.055 + a);
   for (let z = -2; z <= 99; z += 4) L.road.push([rx(z), z]);
   L.rx = rx;
@@ -1030,13 +1130,25 @@ self.buildCall = (E, C) => {
     Z = (f0, f1) => Z0 + H * (f0 + r() * (f1 - f0));
   E.mode(3, 30, 3, 0, 0);
   E.begin(C.seed, 0, 8);
-  E.tilt(city ? 0.6 : 4.6, city ? 0 : (r() - 0.5) * 2);
+  E.tilt(sea ? 0 : city ? 0.6 : 4.6, city ? 0 : (r() - 0.5) * 2);
   for (let i = 0; i < (city ? 0 : 4); i++) E.hill(X(), Z(0.05, 0.95), 10 + r() * 9, (r() - 0.35) * 2 * (C.steep || 1));
   E.terrain();
   E.fireBegin(C.wind[0], C.wind[1], C.wind[2], C.dry || 1);
   // where the houses stand
   let spots = [];
-  if (plan) spots = plan;
+  if (C.grid) {
+    // the town: rows of houses along a main street, with lanes between the rows, below the burning woods
+    const rows = Math.ceil(N / 4),
+      z0 = Z0 + H * 0.47,
+      dz = Math.min(13.5, (Z1 - 6 - z0) / Math.max(1, rows - 1));
+    C.homes.forEach((t, i) => {
+      const k = KIND[t],
+        q = i % 4,
+        s = q % 2 ? 1 : -1;
+      spots.push([t, 30 + s * (q < 2 ? k.w / 2 + 3.2 : 16.6), z0 + (i >> 2) * dz + (r() - 0.5) * 1.2, k.w, k.d, (r() - 0.5) * 0.06]);
+    });
+    L.lanes = Array.from({ length: rows }, (_, i) => z0 + i * dz + 5.6);
+  } else if (plan) spots = plan;
   else
     for (const t of C.homes) {
       const k = KIND[t];
@@ -1069,7 +1181,8 @@ self.buildCall = (E, C) => {
       if (C.burn > 2) burn.push(o[o.length - 1]);
     } else burn.push(0);
   }
-  const own = burn.map((i) => spots[i]);
+  const own = burn.map((i) => spots[i]),
+    b2 = (g) => (g[1] + g[3]) / 2;
   spots.sort((p, q) => p[2] - q[2]);
   // what covers the ground
   const F = (t, x, z, a, b, y = 0, round = 1, rag = 0.18) => E.fuel(t, x, z, a, b, y, round, rag),
@@ -1082,15 +1195,35 @@ self.buildCall = (E, C) => {
         (L['p' + t] ??= []).push([x, z, q]);
       }
     };
-  if (city && !C.grassy) {
+  if (sea) {
+    F(6, 30, 48, 31, 49, 0, 0, 0);
+    F(0, 30, (Z0 + 2 + 97) / 2, 4.5, (97 - Z0 - 2) / 2, 0, 0, 0);
+    F(0, 30, Z1 + 1 + 24, 31, 24, 0, 0, 0);
+    for (const b of spots) F(0, b[1], b[2], b.hull[0] / 2, b.hull[1] / 2, 0, 0, 0);
+    for (const g of L.gang) F(0, (g[0] + g[2]) / 2, b2(g), (g[2] - g[0]) / 2, 0.8, 0, 0, 0);
+    // oil that floats on the water and burns: beside the boats, first next to one that is on fire
+    L.oil = [];
+    const o = [...spots].sort((p, q) => own.includes(q) - own.includes(p) || p[2] - q[2]);
+    for (let i = 0; i < (C.oil || 0); i++) {
+      const b = o[i % o.length],
+        s = Math.sign(b[1] - 30),
+        x = b[1] + s * (b.hull[0] / 2 + 2.3),
+        z = b[2] + (r() - 0.5) * 3;
+      const l = 4.6 + r() * 2;
+      F(5, x, z, 2, l, 0, 1, 0.25);
+      L.oil.push([x, z, 2.1, l]);
+    }
+  } else if (city && !C.grassy) {
     F(0, 30, 48, 31, 49, 0, 0, 0);
+    if (L.park) F(1, (L.park[0] + L.park[2]) / 2, (L.park[1] + L.park[3]) / 2, (L.park[2] - L.park[0]) / 2, (L.park[3] - L.park[1]) / 2, 0, 0, 0);
     for (let i = 0; i < 5; i++) F(1, i % 2 ? X1 - 2 : X0 + 2, Z(0.1, 0.9), 1.6, 3 + r() * 3);
   } else {
     F(C.hay ? 2 : 5, 30, 48, 31, 49, 0, 0, 0);
     if (C.hay) patch(5, 4, 4, 7, 0.95);
     patch(2, C.kind == 'house' ? 3 : 5 + (N >> 1), 5.5, 10, 0.95);
     patch(3, C.brush || 0, 2.3, 4.4, 0.85);
-    patch(4, C.woods || 0, 4.5, 7.5, 0.72);
+    patch(4, C.woods || 0, 4.5, 7.5, C.grid ? 0.36 : 0.72);
+    if (C.thick) patch(4, C.woods > 2 ? 5 : 3, 5, C.woods > 2 ? 8 : 6.5, C.woods > 2 ? 0.9 : 0.6);
     for (const q of [
       [30, Z0 / 2 - 1, 31, Z0 / 2 + 1],
       [30, Z1 / 2 + 48.5, 31, 48.5 - Z1 / 2],
@@ -1103,6 +1236,11 @@ self.buildCall = (E, C) => {
     const id = E.building(...b.slice(0, 6)),
       q = [...b, id];
     q.own = own.includes(b);
+    if (b.boat) (q.boat = b.boat), (q.hull = b.hull);
+    if (sea) {
+      L.b.push(q);
+      continue;
+    }
     L.b.push(q);
     if (!city) F(1, b[1], b[2], b[3] / 2 + (C.hay && q.own ? 0.6 : 2.1), b[4] / 2 + (C.hay && q.own ? 0.6 : 2), b[5], 0, 0.12);
     else if (C.grassy) F(0, b[1], b[2], b[3] / 2 + 2.2, b[4] / 2 + 1.6, 0, 0, 0);
@@ -1113,6 +1251,7 @@ self.buildCall = (E, C) => {
     if (!C.wild) for (let z = 0; z <= 96; z += 0.6) F(0, rx(z), z, city ? 3.2 : 1.75, 1, 0, city ? 0 : 1, 0);
   };
   roadF();
+  for (const z of L.lanes || []) F(0, 30, z, W / 2 - 3, 0.95, 0, 0, 0);
   // the fire starts upwind, but only once the time to get ready is over
   // nobody knows for sure where it will come from: a likely side, and one or two others. Which one it is gets rolled on every visit
   L.opts = [];
@@ -1184,7 +1323,15 @@ self.buildCall = (E, C) => {
     }
   roadF();
   // a yard full of tanks beside the street
-  if (C.tanks) {
+  if (C.tanks && sea) {
+    // fuel tanks on the pier, in the gaps between the boats
+    const at = [];
+    for (const s of [-1, 1]) {
+      const q = spots.filter((b) => Math.sign(b[1] - 30) == s);
+      q.forEach((b, i) => at.push([30 + s * 3.5, i ? (b[2] - b.hull[1] / 2 + q[i - 1][2] + q[i - 1].hull[1] / 2) / 2 : b[2] - b.hull[1] / 2 + 0.6]));
+    }
+    for (const [x, z] of at.slice(0, C.tanks)) L.gasAt.push([x, z, E.prop(5, x, z, 0, 1.25)]);
+  } else if (C.tanks) {
     const n = C.tanks,
       cols = n > 8 ? 4 : 3,
       sd = -1;
@@ -1216,19 +1363,24 @@ self.buildCall = (E, C) => {
     ) &&
     !L.trees.some((t) => Math.hypot(t[0] - x, t[1] - z) < 1.7);
   const tree = (x, z, pine, s) => {
-    if (!free(x, z, pine ? 1.6 : 1.1) || L.trees.length > 150) return;
+    if (!free(x, z, pine ? 1.6 : 1.1) || L.trees.length > (C.thick ? 210 : 150)) return;
     const i = E.prop(0, x, z, r() * 6, s);
     L.trees.push([x, z, pine, s, i]);
   };
   for (const [x, z, q] of L.p4 || [])
-    for (let i = 0; i < q * 2.4; i++) {
+    for (let i = 0; i < q * (C.thick ? 3.4 : 2.4); i++) {
       const a = r() * 6.3,
         d = q * Math.sqrt(r()) * 0.95;
       tree(x + Math.cos(a) * d, z + Math.sin(a) * d, 1, 0.95 + r() * 0.6);
     }
-  if (city) for (let i = 0; i < 9; i++) tree(i % 2 ? X1 - 2 : X0 + 2, Z0 + 4 + (i * (H - 8)) / 9, 0, 0.8 + r() * 0.3);
+  if (L.park) {
+    const [a, b, c, d] = L.park;
+    for (const [x, z] of [[a + 1.4, b + 1.4], [c - 1.4, b + 1.4], [a + 1.4, d - 1.4], [c - 1.4, d - 1.4], [(a + c) / 2, b + 1.2], [(a + c) / 2, d - 1.2]]) tree(x, z, 0, 0.9);
+  }
+  if (sea);
+  else if (city) for (let i = 0; i < 9; i++) tree(i % 2 ? X1 - 2 : X0 + 2, Z0 + 4 + (i * (H - 8)) / 9, 0, 0.8 + r() * 0.3);
   else {
-    for (let i = 0; i < 9 + N * 2; i++) tree(X(1), Z(0.02, 0.98), r() < 0.3 ? 1 : 0, 0.8 + r() * 0.5);
+    for (let i = 0; i < (C.thick ? 40 : 9 + N * 2); i++) tree(X(1), Z(0.02, 0.98), r() < (C.thick ? 0.95 : 0.3) ? 1 : 0, 0.8 + r() * (C.thick ? 0.8 : 0.5));
     for (const b of L.b)
       for (let i = 0; i < 2; i++) {
         const a = r() * 6.3,
@@ -1252,7 +1404,7 @@ self.buildCall = (E, C) => {
       L.gasAt.push([x, z, id]);
     }
   }
-  for (let i = 0; i < (C.wild ? 0 : city ? 4 : Math.min(5, L.b.length + 1)); i++) {
+  for (let i = 0; i < (C.wild ? 0 : sea ? 1 : city ? 4 : Math.min(5, L.b.length + 1)); i++) {
     const z = Z(city ? 0.05 : 0.3, 0.95),
       s = r() < 0.5 ? -1 : 1;
     E.prop(1, rx(z) + s * 2.7, z, city ? 0 : (r() - 0.5) * 0.3, 1);
@@ -1276,6 +1428,7 @@ self.buildCall = (E, C) => {
           city ? 9 : Math.abs(q[2] + q[4] / 2 + 1.4 - z) - 0.9,
         );
       for (const q of L.cars) m = Math.min(m, Math.hypot(q[0] - x, q[1] - z) - 2.6);
+      if (sea) for (const q of L.gasAt) m = Math.min(m, Math.hypot(q[0] - x, q[1] - z) - 1.6);
       for (const q of L.trees) m = Math.min(m, Math.hypot(q[0] - x, q[1] - z) - 0.8);
       if (m > bs) (bs = m), (b = [x, z]);
     }
@@ -1287,6 +1440,7 @@ self.buildCall = (E, C) => {
   L.b.forEach((b) => {
     if (b.own) E.lightHouse(b[6], 0.95 * (C.early ? 0.35 + 0.65 * C.early : 1));
   });
+  if (sea) for (const [x, z] of L.oil.slice(0, Math.max(1, C.oil >> 1))) E.ignite(x, z, 1.5, 1);
   // people: inside the burning building, inside others, or lost out on the hills
   L.folk = [];
   const fk = C.folk || {},

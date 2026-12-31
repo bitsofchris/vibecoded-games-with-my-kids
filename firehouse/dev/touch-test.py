@@ -4,7 +4,7 @@
 # The parts (1 to 7) stand on their own, so they can run side by side:
 #   for k in 1 2 3 4 5 6 7; do python3 firehouse/dev/touch-test.py $k & done; wait
 import time,json,os,sys
-PARTS=sys.argv[1:] or list('1234567')
+PARTS=sys.argv[1:] or list('12345678')
 on=lambda k:k in PARTS
 URL=os.environ.get('URL','http://localhost:8123/firehouse/')
 from playwright.sync_api import sync_playwright
@@ -72,7 +72,7 @@ with sync_playwright() as p:
         picks=set()
         for k in range(12):J('game.load(8)');time.sleep(.25);pg.wait_for_function("game.mode()=='ready'&&document.getElementById('boot').hidden");picks.add(J('game.L.pick'))
         print('sides seen over 12 visits',picks);J('game.station()')
-    if on('4') or on('5') or on('6'):J("game.S.skip=5;game.S.train=2;game.S.kit={foam:1};game.S.stars[0]=7;game.S.crews=['crew','crew'];game.S.bays=[{t:'brush',l:1},{t:'engine',l:1},{t:'heli',l:1}]")
+    if on('4') or on('5') or on('6') or on('8'):J("game.S.skip=5;game.S.train=2;game.S.kit={foam:1};game.S.stars[0]=7;game.S.crews=['crew','crew'];game.S.bays=[{t:'brush',l:1},{t:'engine',l:1},{t:'heli',l:1}]")
     if on('4'):
         # orders by finger while everybody is busy
         go(20);b=J('game.L.b[2]');tap(b[1],b[2]);J('game.step(60*3)');print('panel',J("(()=>{const b=document.querySelector('#bar').getBoundingClientRect(),o=[...document.querySelectorAll('#strip button,#strip b,#tell')].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect());return [b.height|0,o.every(r=>r.left>=0&&r.right<=innerWidth&&r.top>=b.top)]})()"));pg.screenshot(path='/tmp/t6.png');pg.tap('#early');J('game.step(60*9)')
@@ -134,4 +134,20 @@ with sync_playwright() as p:
         J("game.S.bays=[];game.load(0)");ready();J('game.step(5)');L=J("(()=>{const l=firstLine(),r=game.L.rx(l[0][1]);return [game.proj(l[0][0],game.E.groundAt(...l[0]),l[0][1]),game.proj(r+7,game.E.groundAt(r+7,l[0][1]),l[0][1]),r,l[0][1],l[0][0]]})()");T('touchStart',*L[0])
         for k in range(1,21):T('touchMove',L[0][0]+(L[1][0]-L[0][0])*k/20,L[0][1]+(L[1][1]-L[0][1])*k/20);J('game.step(2)')
         T('touchEnd');J('for(let i=0;i<60*17&&!round.lit&&round.u0.jobs.length;i++)game.tick(1/60)');dug=J('round.u0.dug');print('line over the road: dug',round(dug,1),'of',round(L[2]+7-L[4],1),'m; road untouched',J(f"[-1,-.5,0,.5,1].every(d=>game.E.groundAt({L[2]}+d,{L[3]})>game.E.groundAt({L[2]}+d,{L[3]}+3)-.6)&&!round.L.wild"),'other side dug',J(f'game.E.cellFuel({L[2]}+4,{L[3]})==0'));pg.screenshot(path='/tmp/t10.png');J('game.station()')
+    if on('8'):
+        # the harbor: take the fireboat, put out the boat with it, and see that it stays on the water, that crews stay off it, and that a streak grows
+        J("game.S.crews=['crew'];game.S.bays=[];game.S.me={power:1};game.S.won={harbour:2}");go(4);J('game.step(5)');pg.tap('[data-t=u1]');b=J('game.L.b.find(b=>b.own)');tap(b[1],b[2]);J('game.step(30)');print('unit',J('game.round[game.unit].type'),'tools',J('game.round.units.length'))
+        J("window.wrong=[0,0,0];window.watch=()=>{const r=game.round,L=game.L,f=r.units.find(u=>u.boat),c=r.u0;if(!L.water(f.x,f.z,.4))wrong[0]++;if(L.water(c.x,c.z,-.7))wrong[1]++;if(f.water<f.cap*.9)wrong[2]++}")
+        for k in range(60):
+            q=J("(()=>{const r=game.round;let b=null;r.jets.forEach(j=>j&&j.forEach(o=>{if(o.f>0&&(!b||o.f>b.f))b=o}));if(!b&&r.targets.length)b=r.targets.find(t=>t.k);return b&&game.proj(b.x,b.y+(b.f||0)*2,b.z)})()")
+            if J("game.mode()")=='done':break
+            if q:T('touchStart',q[0],min(q[1]+J("typeof LIFT=='number'&&aiming()=='above'?LIFT:0"),600))
+            J('for(let i=0;i<90&&game.mode()!="done";i++){game.tick(1/60);watch()}')
+            if q:T('touchEnd')
+            J('for(let i=0;i<12&&game.mode()!="done";i++){game.tick(1/60);watch()}')
+        print('harbor: seconds',round(J('game.round.ft')),'boats',J("game.round.state.join('')"),'fireboat off the water, crew in the water, boat dry:',J('wrong'),'best streak',J('game.round.run_.best'))
+        pg.wait_for_selector('#card:not([hidden])');time.sleep(2);print('badge',J("(document.querySelector('#rank .badge')||{}).textContent"),'bill',J("document.getElementById('bill').textContent")[:90])
+        # every place loads and dresses itself; loading many in a row leaves nothing behind
+        for n in (0,7,10,13,14,21,23,24):J(f'game.load({n})');ready();J('game.step(20)');print(n,J("[game.L.name,game.L.place,game.R.info.memory.geometries,game.R.info.programs.length].join(' ')"))
+        J('game.station()');pg.tap('#gear [data-ranks]');print('badges',J("[...document.querySelectorAll('.badges li')].map(e=>e.className+' '+e.textContent).join(' | ')"))
     print('errors',E)

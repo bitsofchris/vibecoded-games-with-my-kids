@@ -25,6 +25,8 @@ let R,
   L = null,
   skyD,
   skyN,
+  skyS,
+  runoff,
   noise,
   tufts,
   bushes,
@@ -142,6 +144,7 @@ const lit = (s) => {
   s.uniforms.uGlow = { value: glowT };
   s.uniforms.uTime = T_;
 };
+const shaderKey = (f) => f.toString() + (L ? [!!L.night, L.pier && L.pier[1]] : '');
 function lamGlow(o, ex) {
   const m = new T3.MeshLambertMaterial(o);
   m.onBeforeCompile = (s) => {
@@ -158,6 +161,8 @@ function lamGlow(o, ex) {
       s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*fireLight(vWp,vec3(0.));');
     ex && ex(s);
   };
+  // without this, three.js takes the shader of one of these for another
+  if (ex) m.customProgramCacheKey = () => shaderKey(ex);
   return m;
 }
 function skirt() {
@@ -223,7 +228,11 @@ function paint(L) {
       [60, 130, 150],
       [150, 130, 70],
     ];
+  const at_ = placeOf(L);
   if (L.city) COL[0] = [158, 150, 142];
+  if (at_ == 'harbour') (COL[0] = [168, 160, 148]), (COL[5] = [38, 32, 44]);
+  if (at_ == 'forest') (COL[1] = [92, 128, 60]), (COL[2] = [150, 146, 78]), (COL[3] = [78, 94, 48]), (COL[4] = [84, 74, 48]), (COL[5] = [104, 124, 62]);
+  if (at_ == 'town') (COL[1] = [104, 164, 72]), (COL[5] = [138, 160, 82]);
   for (let i = 0; i < 90 * 144; i++) {
     const q = COL[m[i]],
       j = 0.93 + r() * 0.14;
@@ -257,25 +266,47 @@ function paint(L) {
   }
   {
     const [X0, Z0, X1, Z1] = L.area;
-    if (L.city) {
-      for (let z = 0; z < WZ; z += 8.2)
-        for (let x = -1; x < WX; x += 8.6) {
-          if (x + 7 > X0 && x < X1 && z + 7 > Z0 && z < Z1) continue;
-          c.fillStyle = '#8a817a';
-          c.fillRect(x - 0.4, z - 0.4, 7.9, 7.5);
-          c.fillStyle = ['#7d5148', '#5d6771', '#80694f', '#6b7068', '#8a5a4a'][(r() * 5) | 0];
-          c.fillRect(x, z, 7.1, 6.7);
-          c.fillStyle = 'rgba(255,255,255,.10)';
-          c.fillRect(x, z, 7.1, 3.3);
-        }
+    if (L.water) {
+      // the pier: planks, worn in the middle, and the quay at the bottom
+      for (let z = L.pier[1]; z < WZ; z += 0.62) {
+        c.fillStyle = ['#a98a62', '#b3946b', '#9f8059', '#ad8e66'][(r() * 4) | 0];
+        c.fillRect(25.4, z, 9.2, 0.56);
+      }
+      c.fillStyle = 'rgba(90,60,30,.35)';
+      c.fillRect(25.4, L.pier[1], 0.3, WZ);
+      c.fillRect(34.3, L.pier[1], 0.3, WZ);
+      for (const g of L.gasAt) {
+        c.fillStyle = '#ffd34f';
+        c.fillRect(g[0] - 1.35, g[1] - 1.5, 2.7, 3);
+        c.fillStyle = '#6d6662';
+        c.fillRect(g[0] - 1.15, g[1] - 1.3, 2.3, 2.6);
+      }
+    } else if (L.city) {
+      // paving stones
+      c.fillStyle = 'rgba(90,80,75,.16)';
+      for (let z = 0; z < WZ; z += 1.5) c.fillRect(0, z, WX, 0.08);
+      for (let x = 0; x < WX; x += 1.5) c.fillRect(x, 0, 0.08, WZ);
     } else {
       c.save();
       c.beginPath();
       c.rect(0, 0, WX, WZ);
       c.rect(X0, Z0, X1 - X0, Z1 - Z0);
       c.clip('evenodd');
-      for (let x = 0.6; x < WX; x += 1.25) {
-        c.fillStyle = 'rgba(38,86,30,.40)';
+      if (at_ == 'forest') {
+        c.fillStyle = '#3d5a34';
+        c.fillRect(0, 0, WX, WZ);
+      } else if (at_ == 'town') {
+        c.fillStyle = '#6f9a4a';
+        c.fillRect(0, 0, WX, WZ);
+      } else
+        // a patchwork of fields
+        for (let z = -3; z < WZ; z += 13)
+          for (let x = -4 + ((z * 7) % 5); x < WX; x += 15) {
+            c.fillStyle = ['#7fa04a', '#c9a653', '#94ad55', '#a98fc4', '#b9b862', '#6c9447'][(r() * 6) | 0];
+            c.fillRect(x, z, 14.6, 12.6);
+          }
+      for (let x = 0.6; x < WX && at_ == 'farm'; x += 1.25) {
+        c.fillStyle = 'rgba(48,76,30,.28)';
         c.fillRect(x, 0, 0.62, WZ);
       }
       c.restore();
@@ -304,14 +335,44 @@ function paint(L) {
       c.ellipse(h[0] - 0.6, h[1] - 0.6, 1.2, 0.5, 0.3, 0, 7);
       c.fill();
     }
-  else {
+  else if (!L.water) {
+    if (L.cross) {
+      const q = [[0, L.cross], [WX, L.cross]];
+      line(q, 8, '#c9c2b6');
+      line(q, 5.6, '#5b5552');
+      c.setLineDash([1.3, 1.5]);
+      line(q, 0.16, '#f0d98a');
+      c.setLineDash([]);
+    }
+    if (L.park) {
+      const [a, b, x, z] = L.park;
+      c.strokeStyle = '#d8cdb8';
+      c.lineWidth = 0.9;
+      c.strokeRect(a, b, x - a, z - b);
+      c.beginPath();
+      c.arc((a + x) / 2, (b + z) / 2, 2.9, 0, 7);
+      c.fillStyle = '#d8cdb8';
+      c.fill();
+    }
+    for (const z of L.lanes || []) line([[L.area[0] + 2, z], [L.area[2] - 2, z]], 1.9, '#a8977a');
     line(L.road, L.city ? 8.6 : 4.1, L.city ? '#c9c2b6' : '#9c8a68');
     line(L.road, L.city ? 6.2 : 3.3, '#5b5552');
     c.setLineDash([1.3, 1.5]);
     line(L.road, 0.16, '#f0d98a');
     c.setLineDash([]);
+    if (L.cross) {
+      c.fillStyle = '#5b5552';
+      c.fillRect(27, L.cross - 2.8, 6, 5.6);
+      c.fillStyle = '#efe9dc';
+      for (let i = 0; i < 6; i++) {
+        for (const s of [-1, 1]) {
+          c.fillRect(27.15 + i, L.cross + s * 4 - 0.7, 0.55, 1.4);
+          c.fillRect(30 + s * 4.3 - 0.7, L.cross - 2.7 + i * 0.95, 1.4, 0.52);
+        }
+      }
+    }
   }
-  for (const b of L.b) {
+  for (const b of L.water ? [] : L.b) {
     const z = b[2] + b[4] / 2;
     if (!L.wild && !L.city)
       line(
@@ -397,6 +458,7 @@ function setup(flameImg, smokeImg) {
   };
   skyD = sky('#7b8fae', '#d9a878', '#8a5548');
   skyN = sky('#171329', '#3b2440', '#6a3338');
+  skyS = sky('#6fb4e0', '#bfe0ee', '#2b86a8');
   scene.background = skyD;
   cam = new T3.PerspectiveCamera(18, 1, 20, 900);
   hemi = new T3.HemisphereLight('#d9e2ff', '#8a7350', 1.15);
@@ -414,7 +476,7 @@ function setup(flameImg, smokeImg) {
   wetT = halfTex();
   fireT = halfTex(90, 144);
   glowT = halfTex(45, 72);
-  const nt = (noise = noiseTex()),
+  const nt = (mats.noise = noise = noiseTex()),
     geo = gridGeo();
   // ground
   mats.landMap = { value: null };
@@ -479,7 +541,7 @@ function setup(flameImg, smokeImg) {
  #include <colorspace_fragment>
  }`,
   });
-  water = new T3.Mesh(geo, mats.water);
+  water = runoff = new T3.Mesh(geo, mats.water);
   water.frustumCulled = false;
   water.renderOrder = 2;
   scene.add(water);
@@ -1020,7 +1082,10 @@ function buildMeshes() {
     scene.remove(town);
     town.geometry.dispose();
   }
-  for (const g of dyn) scene.remove(g.o);
+  for (const g of dyn) {
+    scene.remove(g.o);
+    g.o.traverse((o) => (o.geometry && o.geometry.dispose(), o.material && o.material.dispose()));
+  }
   for (const t of trees) {
     scene.remove(t.m);
     t.m.dispose();
@@ -1049,7 +1114,11 @@ function buildMeshes() {
     for (let j = 0; j < k; j++) P.push([o[11 + j * 3], o[12 + j * 3], o[13 + j * 3]]);
     const tp = b[0];
     col.set(
-      roof
+      b.boat
+        ? roof
+          ? ['#f0a93a', '#3f8fd0', '#d8573f', '#52a878'][(bl + L.seed) % 4]
+          : '#f4efe2'
+        : roof
         ? tp == 2
           ? '#8c9390'
           : RF[(bl * 5 + L.seed + (bl >> 2)) % 6]
@@ -1190,13 +1259,14 @@ function buildMeshes() {
     const x = q() * 59 + 0.5,
       z = q() * 95 + 0.5,
       t = fm[Math.min(143, (z * 1.5) | 0) * 90 + Math.min(89, (x * 1.5) | 0)];
+    if (L.water) break;
     if (t != 2 && t != 5 && !(t == 4 && q() < 0.15) && !(t == 3 && q() < 0.4)) continue;
     if (t == 5 && q() < 0.45) continue;
     const h = t == 2 ? 0.85 + q() * 0.6 : t == 5 ? 0.42 + q() * 0.3 : 0.35;
     Q.setFromAxisAngle(UP, q() * 6);
     M.compose(V.set(x, E.groundAt(x, z) - 0.03, z), Q, U.set(0.8 + h * 0.5, h, 0.8 + h * 0.5));
     tufts.setMatrixAt(a, M);
-    col.set(t == 2 ? ['#e0bf68', '#d3ab55', '#ecd083'][i % 3] : t == 5 ? ['#b5b25a', '#c2b566', '#9fa650'][i % 3] : '#93884a');
+    col.set(L.place == 'forest' && (t == 2 || t == 5) ? ['#8f9a50', '#a3a55a', '#7e8c48'][i % 3] : t == 2 ? ['#e0bf68', '#d3ab55', '#ecd083'][i % 3] : t == 5 ? ['#b5b25a', '#c2b566', '#9fa650'][i % 3] : '#93884a');
     tufts.setColorAt(a++, col);
   }
   tufts.count = a;

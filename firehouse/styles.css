@@ -1556,7 +1556,7 @@ h2,
   font-weight: 700;
   text-align: right;
 }
-.no {
+b.no {
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -1759,5 +1759,168 @@ h2,
   }
   #gear .rank {
     grid-column: 1/-1;
+  }
+}
+
+/* ---------- the streak, turbo, and the moment the fire is out ---------- */
+#combo {
+  position: fixed;
+  right: 12px;
+  top: calc(env(safe-area-inset-top) + 84px);
+  min-width: 74px;
+  padding: 7px 9px 9px;
+  border-radius: 14px;
+  background: var(--night);
+  color: #ffd85a;
+  text-align: center;
+  pointer-events: none;
+  transform-origin: 100% 0;
+}
+#combo[hidden] {
+  display: none;
+}
+#combo b {
+  display: block;
+  font: 400 24px/1 Bungee, Nunito, sans-serif;
+}
+#combo i {
+  display: block;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+#combo u {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: #4fc3ff;
+}
+#combo.turbo {
+  background: #1470c4;
+  color: #fff;
+}
+#combo.turbo b {
+  font-size: 17px;
+}
+#combo.turbo u {
+  background: #ffd85a;
+}
+body.turbo #pops {
+  box-shadow: inset 0 0 70px 10px rgba(90, 200, 255, 0.75);
+}
+.stamp {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  font: 400 clamp(40px, 11vw, 84px)/1 Bungee, Nunito, sans-serif;
+  color: #ffd85a;
+  text-shadow: 0 4px 0 #2a1a16, 0 0 14px #2a1a16;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: stamp 1.9s ease-out both;
+}
+@keyframes stamp {
+  0% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+  14% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 1;
+  }
+  22%,
+  80% {
+    transform: translate(-50%, -50%);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -70%);
+    opacity: 0;
+  }
+}
+.badges {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin: 10px 0 18px;
+  padding: 0;
+  list-style: none;
+}
+#sheet .badges li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  text-align: center;
+  background: none;
+  color: #fff3df;
+  opacity: 1;
+}
+.badges svg {
+  width: 46px;
+  height: 46px;
+  padding: 9px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.14);
+  color: #b9a9bd;
+}
+.badges b {
+  font-size: 12px;
+  line-height: 1.1;
+}
+.badges small {
+  font-size: 12px;
+  line-height: 1.1;
+}
+#sheet .badges .m1 svg,
+.m1 svg {
+  background: #c98a52;
+  color: #fff;
+}
+#sheet .badges .m2 svg,
+.m2 svg {
+  background: #a9b4bf;
+  color: #fff;
+}
+#sheet .badges .m3 svg,
+.m3 svg {
+  background: #f2b51d;
+  color: #fff;
+}
+#rank .badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: left;
+}
+#rank .badge svg {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.board > .p-harbour[data-offer] i {
+  background: #2b86a8;
+}
+.board > .p-forest[data-offer] i {
+  background: #2f6b3f;
+}
+.board > .p-city[data-offer] i {
+  background: #5d6b80;
+}
+.board > .p-town[data-offer] i {
+  background: #b5532f;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp {
+    animation-duration: 1.9s;
+    animation-name: none;
   }
 }

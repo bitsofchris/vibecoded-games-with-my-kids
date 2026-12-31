@@ -11,6 +11,7 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 | File | What it holds |
 | --- | --- |
 | `three.min.js` | three.js r160, the last line of versions with a plain-script build |
+| `js/places.js` | What each place looks like: harbor, city, forest, town, countryside. Only for the eye |
 | `engine.js` | Generated. Fire, water, breaking buildings and Box3D physics, as WebAssembly in base64. Never edit by hand |
 | `js/levels.js` | **Most tuning lives here.** Building types, units and prices, gear, chapters, the 25 calls, the night shift, old-save upgrades, and `buildCall`, which lays out a map |
 | `js/route.js` | Path finding round houses, trees and flames |
@@ -44,7 +45,12 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 - **Rescue runs by itself:** one of every crew (`runTick`, `u.runner`) runs to whoever needs it most, waits with them (`folkTick`) and walks them back, while the crew keeps spraying. No order is needed, runners do not get hurt, and nothing may ever make the player wait for a rescue. Only lost people outdoors have to be found: a crew must come within 22 m, or a brush truck drives there. Because of this, "Get everybody out" is not the pass goal of a call with people inside, or doing nothing would pass it.
 - **The shop:** three cards (`TRACKS` in `levels.js`): your hose, crews, trucks. Each is a list of things in a fixed order with one button for the next (`nextStep`, `takeStep`). What a later chapter opens is passed over until then. There is no choosing of bays and no selling; the choice is which card to spend on. All three must fit a phone without scrolling, with one short line each.
 - **Ranks:** every call gives points, won or lost (`callXp`, `S.xp`). `RANKS` has 20, each bringing something new to the station (built in `scene.js` under the same key, shown by `showBase`). `rankXp` sets how long the ladder is: about 160 calls.
-- **Three calls to choose from:** after three cleared calls, `board` offers the next story call, an extra one and a tough one with double pay (`extraCall`). They are made by `shiftCall`, plus one or two `TWISTS`. Every tough one won makes the next harder (`S.hard`). An offer stays until it is won. `node extra-calls.js` checks that they are fair.
+- **Places:** every call is in one of five (`PLACES`, `placeOf`): countryside, deep forest, city, town, harbor. `buildCall` lays out what matters (streets with a crossing or a park, the town's rows of houses under burning woods with `grid`, thick woods with `thick`, the pier with `kind: 'harbour'`). `js/places.js` adds everything that is only for the eye: skyline, pines, fields, sea, hulls. Nothing in there may change how a call plays.
+- **Harbor:** a pier runs up the middle like a city street. Boats are ordinary buildings (`t` in `KIND`) on a hull (`b.boat`, `b.hull`). `L.water(x, z)` says what is water: crews and trucks never go in, the fireboat never leaves it (`route` with `'boat'`). The ground under the water is only lowered for the eye (`sinkBed`), the engine keeps it level. `oil` makes slicks that burn like grass. The fireboat comes free with every harbor call, never runs dry, and does nothing until the player uses it: left to itself it won the call for somebody who did nothing.
+- **Streak and turbo:** every flame the player's own hose puts out counts (`knock`, `runTick2` in `round.js`): an opening of a building, or a 3 m patch of ground that was burning under the spray. `TURBO` says how long a streak lasts and what fills the bar. Turbo is 6 s of stronger water that does not run down. Units working by themselves never count.
+- **Badges:** calls won per place (`S.won`, `BADGE_AT`): bronze, silver, gold.
+- **Ruins:** when only lost buildings still burn and nothing else is in danger, the call ends after a few seconds (`this.ruins`).
+- **Three calls to choose from:** after three cleared calls, `board` offers the next story call, an extra one and a tough one with double pay (`extraCall`). The three are in three different places. They are made by `shiftCall`, plus one or two `TWISTS`. Every tough one won makes the next harder (`S.hard`). An offer stays until it is won. `node extra-calls.js` checks that they are fair.
 - **Dispatch:** crew 1 always goes. `dispatchCap` says how many more: one per alarm (`alarms`, from `h`), plus the radio upgrade. `suits` rates each unit for a call and gives the few words on its button. A unit left at home is `null` in `crews` or `bays`, so ids stay the same.
 - **Safety:** crews step back when the heat passes a share of `u.tol`, and only shelter if caught.
 - **Goals:** three per call, first one needed to pass. Kinds are in `goalText` and `goalMet`.
@@ -63,6 +69,8 @@ Keep these when you change things:
 - See what is wet, like the wind can be seen. The finger must not hide what it is spraying.
 - Details about the call first, then choose who goes. Always crew 1, plus a few more; bigger fires allow more.
 - Up to three crews of three. One training upgrade improves all of them.
+- Different places that really look and feel different: city, countryside, deep forest, a town, boats. No school bus rescue.
+- It should feel good: streaks, turbo, paper in the air when the fire is out.
 - The upgrade menu must stay calm: three cards, few words.
 - No more than three crews, and nobody has to be sent in to rescue people.
 - A reason to keep playing for 5 to 10 hours: ranks, a station that fills up, and calls that keep changing.
@@ -79,7 +87,7 @@ In the browser console, `game` gives you the running game: `game.S` (save), `gam
 
 ```bash
 # a full session with real touches on a small phone screen; each part must end with: errors []
-for k in 1 2 3 4 5 6 7; do python3 firehouse/dev/touch-test.py $k & done; wait
+for k in 1 2 3 4 5 6 7 8; do python3 firehouse/dev/touch-test.py $k & done; wait
 # pictures of any moment, in /tmp/t0.png and so on
 python3 firehouse/dev/shots.py 390 844 "await go(8,'crew:2:2 brush engine',{saw:1});tk(20)"
 ```

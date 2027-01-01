@@ -19,30 +19,10 @@ let round = null,
   adj = null,
   planKey = '',
   planN = 0;
-const I = (d, x = '') => `<svg viewBox="0 0 44 40" fill="currentColor" aria-hidden="true">${d}</svg>`;
-const ICON = {
-  jumpers: I('<path d="M4 17C4-3 40-3 40 17l-6-3-6 3-6-3-6 3-6-3z"/><path d="M6 17l15 13 1-12 1 12 15-13-14 17h-4z"/><path d="M18 31h8v8h-8z"/>'),
-  brush: I('<path d="M4 14h17v13H4zM22 9h9l8 10v8H22z"/><path d="M7 8h12v4H7z"/><circle cx="12" cy="30" r="6"/><circle cx="32" cy="30" r="6"/>'),
-  tender: I(
-    '<path d="M2 10c0-6 25-6 25 0v12c0 5-25 5-25 0zM29 13h7l6 8v7H29z"/><circle cx="10" cy="32" r="5"/><circle cx="20" cy="32" r="5"/><circle cx="35" cy="32" r="5"/>',
-  ),
-  power: I('<path d="M2 24l15-9 6 10-15 9z"/><path d="M19 12l6-4 7 12-6 4z"/><path d="M31 5l11-4-7 8zM34 13l9-1-8 5zM35 21l8 4-9 0z"/>'),
-  wide: I('<path d="M1 16h10v9H1z"/><path d="M13 14L41 1c3 12 3 26 0 38L13 27z"/>'),
-  reach: I('<path d="M2 34C8 10 26 4 37 15l4-4 1 16-15-2 5-5C24 13 13 17 8 36z"/>'),
-  blast: I('<path d="M22 1l4 9 9-5-3 10 11 1-9 7 7 8-11-1 1 9-9-6-8 6 0-10-11 2 7-9-9-6 11-2-4-9 10 5z"/>'),
-  radio: I('<path d="M12 13h20v25H12zM27 1h4v13h-4z"/><path d="M15 17h14v7H15zM16 28h4v3h-4zm8 0h4v3h-4zm-8 5h4v2h-4zm8 0h4v2h-4z" fill="#2b1b2c"/>'),
-  foam: I('<circle cx="14" cy="24" r="10"/><circle cx="29" cy="27" r="9"/><circle cx="24" cy="11" r="8"/><circle cx="37" cy="15" r="5"/>'),
-  hose: I('<path d="M3 27h13v9H3zM16 25l9-6 5 7-9 6z"/><path d="M33 3c5 7 7 10 7 13a7 7 0 0 1-14 0c0-3 2-6 7-13z"/>'),
-  crew: I('<path d="M27 3l13 13-5 5-4-4-12 12 1 6-9 4-7-7 4-9 6 1L26 12l-4-4z"/>'),
-  truck: I('<path d="M2 11h25v5h8l6 8v7h-4a5 5 0 0 1-10 0H17a5 5 0 0 1-10 0H2z"/><path d="M4 7h22v2H4z"/>'),
-  tank: I('<path d="M8 8c0-6 28-6 28 0v14c0 6-28 6-28 0z"/><path d="M11 26l-4 12h4l4-10zm22 0l4 12h-4l-4-10z"/>'),
-  heli: I('<path d="M3 5h36v3H23v4c8 0 13 5 13 11 0 3-3 5-6 5H19c-6 0-8-5-9-10L3 16V9h4l3 5h9V8H3z"/><path d="M14 31h20v3H14z"/>'),
-  saw: I('<path d="M3 15h15v14H3zM18 18h21c3 0 3 7 0 7H18z"/><path d="M6 10h9v4H6z"/>'),
-  torch: I('<path d="M10 20h8v18h-8z"/><path d="M14 19c-7-5-3-10 0-17 1 5 7 6 7 12 0 3-3 5-7 5z"/><path d="M26 24h14v14H26z"/>'),
-  dozer: I('<path d="M9 27h26a5 5 0 0 1 0 10H9a5 5 0 0 1 0-10zM12 16h9V5h13v20H12zM2 14h5v22H2z"/>'),
-  tower: I('<path d="M12 3h20l4 7H8z"/><path d="M12 11h20v8H12z"/><path d="M14 20h4l-4 18h-4zm12 0h4l4 18h-4zM16 27h12v3H16z"/>'),
-  plane: I('<path d="M20 2c3 0 4 3 4 6v7l17 9v4l-17-4v8l5 4v3l-9-2-9 2v-3l5-4v-8L-1 28v-4l17-9V8c0-3 1-6 4-6z"/>'),
-};
+const ICON = {};
+// pictures of the models themselves (dev/models/pictures.py), in the shape of an icon
+for (const k of 'truck brush tender dozer heli plane fireboat crew jumpers hose power wide reach blast foam radio tank saw torch tower'.split(' '))
+  ICON[k] = `<svg class="pic3" viewBox="0 0 240 192" aria-hidden="true"><image href="pics/${k}.webp" width="240" height="192"/></svg>`;
 const FLAME =
     '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M15 1c2 7 10 9 10 18a10 10 0 0 1-20 0c0-4 2-6 4-9 1 3 2 4 3 4 2-4 2-8 3-13z"/></svg>',
   BLAZE =
@@ -68,8 +48,6 @@ const HOUSE = '<svg viewBox="0 0 30 30" fill="currentColor"><path d="M15 3L2 14h
     `<svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z" fill="${on ? '#ffb81c' : '#e0d0b4'}" stroke="${on ? '#c97d00' : '#c3b294'}" stroke-width="1.500" stroke-linejoin="round"/></svg>`;
 const PICON = { farm: FLAME, forest: PINE_, city: CITY, town: HOUSE, harbour: BOAT };
 ICON.engine = ICON.truck;
-ICON.crew = ICON.hose;
-ICON.fireboat = I('<path d="M3 25h38l-6 10H9z"/><path d="M13 14h14v9H13zM29 10l9-5 1 3-8 5z"/><path d="M17 7h5v6h-5z"/>');
 const UC = ['#ff8a3c', '#3fb7ff', '#ffd23a', '#c98bff', '#5fe08a', '#ff7eb0', '#fff3a8', '#8fd8ff', '#d8a070'],
   VC = ['#ffffff', '#b6f02c', '#1fd8c6', '#ff6257', '#c9a24a', '#9aa6ff'],
   hue = (u) => (u.no ? UC[(u.no - 1) % 9] : VC[round.units.filter((o) => !o.no).indexOf(u) % 6]),
@@ -690,13 +668,10 @@ function placeHydrants() {
   if (!hydG) {
     hydG = [0, 1, 2, 3].map(() => {
       const g = new T3.Group();
-      cyl(g, 0.42, 0.5, 1.5, 0, 0.75, 0, '#1f7fe0', 10);
-      cyl(g, 0.5, 0.5, 0.22, 0, 1.5, 0, '#fff3df', 10);
-      cyl(g, 0.16, 0.4, 0.4, 0, 1.8, 0, '#1f7fe0', 10);
-      const a = cyl(g, 0.2, 0.2, 1.5, 0, 1.05, 0, '#fff3df', 8);
-      a.rotation.z = Math.PI / 2;
-      g.scale.setScalar(1.55);
-      g.ring = flatRing(0.78, 1, '#49b6ff', 0.9);
+      const m = toy('hydrant', { red: '#1f7fe0', redd: '#1763b4', gold: '#fff3df' }, 2.3);
+      m.rotation.y = Math.PI;
+      g.add(m);
+      g.ring = flatRing(0.84, 1, '#49b6ff', 0.9, true);
       scene.add(g, g.ring);
       return g;
     });
@@ -730,11 +705,11 @@ function makeUnits() {
     if (u.kind == 'crew') {
       g = add(g);
       const n = Math.min(4, 2 + u.l);
-      for (let i = 0; i < n; i++) g.add(fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
+      for (let i = 0; i < n; i++) g.add(fireman(u.jump ? '#ff7a2a' : '', c));
       if (round.folk.length || round.valves.length) {
         // the one who runs in, and the people walking back with them
         u.rg = add(new T3.Group());
-        for (let i = 0; i < 4; i++) u.rg.add(i ? fireman('#2f7fe0', '#ffd23a') : fireman(u.jump ? '#ff7a2a' : '#e8b024', c));
+        for (let i = 0; i < 4; i++) u.rg.add(i ? resident() : fireman(u.jump ? '#ff7a2a' : '', c));
       }
       u.sh = add(new T3.Group());
       for (let i = 0; i < n; i++) u.sh.add(shelterModel());
@@ -753,7 +728,7 @@ function makeUnits() {
     }
     u.g = g;
     if (!u.cool) {
-      u.ring = add(flatRing(0.8, 1, c, 0.95));
+      u.ring = add(flatRing(0.84, 1, c, 0.95, true));
       u.hr = add(flatRing(0.8, 1, '#ff3b1f', 0.95));
       u.hr.visible = false;
     }
@@ -790,9 +765,10 @@ function runner(u, dt) {
   g.children.forEach((q, i) => {
     const p = i ? T[Math.min(T.length - 1, i * 5)] : [r.x, r.z, r.yaw];
     q.visible = !i || (r.back && i <= (r.with || 0));
-    q.position.set(p[0], E.groundAt(p[0], p[1]) + Math.abs(Math.sin(time * 13 + i * 2)) * 0.28, p[1]);
+    q.position.set(p[0], E.groundAt(p[0], p[1]), p[1]);
     q.rotation.y = p[2];
-    q.scale.setScalar(i ? 1.1 : 1.3);
+    q.scale.setScalar(1.2);
+    pose(q, dt, 'walk', time, pace(q, p[0], p[1], dt));
   });
 }
 function vehicles(dt) {
@@ -811,7 +787,7 @@ function vehicles(dt) {
       if (u.tag) {
         u.tag.visible = up && mode != 'done';
         u.tag.position.set(u.x, gy(u.x, u.z) + 4.1, u.z);
-        u.tag.scale.setScalar(sel ? 2.7 : 2);
+        u.tag.scale.setScalar(sel ? 2.4 : 1.9);
       }
     }
     if (u.kind == 'truck') {
@@ -825,6 +801,7 @@ function vehicles(dt) {
       g.blue.visible = !!bl && !dn;
       g.redl.visible = !bl && !dn;
       if (dn && Math.random() < dt * 9) puff(u.x, y + 2.2, u.z, 0.6, 1.3, 1.6, 0.5, [0.85, 0.86, 0.88], 0, 4);
+      drive(g, dt, time, u.spray || u.wet);
       if (u.aim && g.gun) g.gun.rotation.y = Math.atan2(u.aim[0] - u.x, u.aim[2] - u.z) + Math.PI - g.rotation.y;
       continue;
     }
@@ -851,8 +828,8 @@ function vehicles(dt) {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       const a = (g.yaw = (g.yaw || 0) + d * Math.min(1, dt * 10));
       (sh ? u.sh : g).children.forEach((q, i) => {
-        const bx = ((i % 2) * 2 - 1) * 0.7,
-          bz = 0.5 + (i >> 1) * 1.1 + (i % 2) * 0.4,
+        const bx = ((i % 2) * 2 - 1) * 0.92,
+          bz = 0.3 + (i >> 1) * 1.6 + (i % 2) * 0.5,
           x = u.x + Math.cos(a) * bx + Math.sin(a) * bz,
           z = u.z - Math.sin(a) * bx + Math.cos(a) * bz,
           y = gy(x, z);
@@ -861,11 +838,14 @@ function vehicles(dt) {
           q.rotation.y = a + i * 0.25;
           return;
         }
-        q.position.set(x, y + high + (u.moving ? Math.abs(Math.sin(time * 11 + i * 2)) * 0.22 : 0), z);
+        q.position.set(x, y + high, z);
         q.rotation.y = a;
         q.scale.setScalar(1.2);
         q.visible = i || !u.runner; // one of them is away
-        q.arm.rotation.x = u.spray ? 0.55 : u.dig ? Math.sin(time * 16 + i * 1.7) * 0.8 : 0;
+        const sp = pace(q, x, z, dt),
+          won = mode == 'done' && r.won;
+        pose(q, dt, fly || won ? 'cheer' : u.spray ? 'spray' : u.dig ? (u.sawing ? 'saw' : 'dig') : u.moving && sp > 0.4 ? 'walk' : (u.heat || u.hot || 0) > 0.4 ? 'hot' : '', time, sp);
+        if (won) q.rotation.y = Math.PI; // to the player
       });
       if (u.dig) chips3(u.x, gy(u.x, u.z) + 0.3, u.z, 2, u.sawing ? [0.78, 0.62, 0.38] : [0.32, 0.2, 0.11], u.sawing ? 8 : 5, u.sawing ? 0.2 : 0.3);
       continue;
@@ -2079,8 +2059,8 @@ function makeFolk() {
   }
   for (const f of round.folk)
     if (f.home === undefined) {
-      f.g = fireman('#2f7fe0', '#ffd23a');
-      f.g.scale.setScalar(1.5);
+      f.g = resident();
+      f.g.scale.setScalar(1.2);
       scene.add(f.g);
       unitG.push(f.g);
     }
@@ -2138,8 +2118,9 @@ function folkHud() {
     if (f.g) {
       f.g.visible = f.st == 'in';
       if (on) {
-        f.g.position.set(f.x, E.groundAt(f.x, f.z) + Math.abs(Math.sin(time * 5 + i)) * 0.35, f.z);
-        f.g.arm.rotation.x = 2.2 + Math.sin(time * 9) * 0.5;
+        f.g.position.set(f.x, E.groundAt(f.x, f.z), f.z);
+        f.g.rotation.y = Math.PI; // they look at the player and wave
+        pose(f.g, 1 / 60, 'help', time);
       }
     }
     if (!on) return;
@@ -3179,12 +3160,14 @@ function tick(dt) {
     round.air.some((u) => u.kind == 'plane' && u.run) ? 1 : 0,
   );
 }
+let poseT = 0;
 function draw() {
   if (!round) {
     if (size()) R.shadowMap.needsUpdate = true;
     bcam();
-    for (let k = 1; k < 5; k++) bp['f' + k].position.y = 0.08 + Math.max(0, Math.sin(time * 2.4 + k * 1.9)) * 0.1;
-    R.render(base, cam);
+    for (let k = 1; k < 5; k++) pose(bp['f' + k], Math.min(0.05, Math.max(0, time - (poseT || time))), '', time);
+    poseT = time;
+    picture(base, cam);
     Snd.fire(0, 0, 0, 0);
     return;
   }
@@ -3211,7 +3194,7 @@ function draw() {
     hd.style.opacity = hf ? 1 : demoP.length > 2 ? (f > 1.05 ? 0 : 1) : f % 0.62 < 0.4 ? 1 : 0.55;
   }
   if (BUB.on > 0 && bubP) bubble(bubP, Math.round(BUB.r * 2 * R.getPixelRatio()));
-  R.render(scene, cam);
+  picture(scene, cam);
   if (BUB.on > 0 && bubP) showBubble();
 }
 let last = 0,
@@ -3235,7 +3218,7 @@ function loop(t) {
     fr++;
     if (raw > 0.026) sl++;
     if (fr >= 80) {
-      if (sl > 40 && qual > 0.5) {
+      if (sl > 40 && !pictureLess() && qual > 0.5) {
         qual = Math.max(0.5, qual * 0.8);
         cw = 0;
         if (qual < 0.8) R.shadowMap.type = T3.PCFShadowMap;

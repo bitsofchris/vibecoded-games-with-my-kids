@@ -2042,3 +2042,45 @@ body.turbo #pops {
     animation-name: none;
   }
 }
+
+/* pictures of the real models in place of icons: they may be bigger than the line they stand on */
+#tools svg.pic3 {
+  width: 62px;
+  height: 44px;
+  margin: -14px 0 -2px;
+}
+#tools.many svg.pic3 {
+  width: 54px;
+  height: 40px;
+}
+#tools.two svg.pic3 {
+  width: 50px;
+  height: 36px;
+  margin: -12px 0 -3px;
+}
+.who svg.pic3 {
+  width: 74px;
+  height: 56px;
+  margin: -6px 0 -2px;
+}
+.track > svg.pic3 {
+  width: 60px;
+  height: 46px;
+  margin: -6px -2px -4px -4px;
+}
+.track button svg.pic3 {
+  width: 50px;
+  height: 42px;
+  margin: -4px -2px -4px -6px;
+  flex: none;
+}
+#sheet .list svg.pic3 {
+  width: 56px;
+  height: 46px;
+}
+@media (max-height: 480px) {
+  #tools svg.pic3 {
+    height: 26px;
+    margin: -4px 0 0;
+  }
+}

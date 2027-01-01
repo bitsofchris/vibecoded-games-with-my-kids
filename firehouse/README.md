@@ -11,6 +11,8 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 | File | What it holds |
 | --- | --- |
 | `three.min.js` | three.js r160, the last line of versions with a plain-script build |
+| `js/models.js` | The models, packed. Made by `dev/models/build.py`, never edit it by hand |
+| `js/toys.js` | Unpacks the models and moves them: wheels, springs, poses for people, doors and windows on houses, and the last step of the picture (glow, soft shadows, colours) |
 | `js/places.js` | What each place looks like: harbor, city, forest, town, countryside. Only for the eye |
 | `engine.js` | Generated. Fire, water, breaking buildings and Box3D physics, as WebAssembly in base64. Never edit by hand |
 | `js/levels.js` | **Most tuning lives here.** Building types, units and prices, gear, chapters, the 25 calls, the night shift, old-save upgrades, and `buildCall`, which lays out a map |
@@ -23,7 +25,7 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 | `flame.jpg`, `smoke.png` | Made by the programs in `dev/art` |
 | `fonts/` | Bungee and Nunito, under the Open Font License (kept next to them). The game loads nothing from other sites |
 | `../ios/` | The iPhone and iPad app: the same files, copied in at every build. See its README |
-| `dev/looks.js` | Prototype of three artwork directions (toy, picture book, movie), with rounder trucks and people that walk. Only the private test page loads it, after `places.js`. Once Chris has chosen, build the chosen one into `scene.js` and delete this file |
+| `dev/models/` | **All 3D models, made in Blender by script.** `kit.py` is the toolbox, `vehicles.py`, `people.py`, `places.py` and `boats.py` are the models, `build.py` packs them into `js/models.js`, `pictures.py` renders the menu pictures into `pics/` |
 | `dev/` | Engine source, test bots, touch test. The game never loads it |
 
 `levels.js`, `route.js` and `round.js` must not touch the page: the bots run them in node.
@@ -131,3 +133,17 @@ Only for new fire, water or physics behaviour. Sources are `dev/engine/engine.cp
 - An airport chapter: a plane on the runway, burning fuel, many people to get out.
 - Music.
 - Things the rank could bring into the calls themselves, such as the dog riding along.
+
+## Changing or adding a model
+
+```bash
+pip install bpy==5.2.6 pillow                 # Blender as a Python package, needs Python 3.13
+python firehouse/dev/models/build.py engine   # one model; without a name, all of them (10 seconds)
+python firehouse/dev/models/pictures.py truck # its picture in the menu; without a name, all (a minute)
+python3 tools/build-offline.py
+```
+
+- Front is `+y`, up is `+z`, one unit is a metre. A model is a dict of parts, and each part can turn round its own pivot.
+- Paints are in `PAINT` in `kit.py`. The game can repaint any of them: `toy('car0', { paint: '#c8462f' })`.
+- Doors, windows, chimneys and roof edges are put on houses by `trimHouses` in `js/toys.js`. Every one of them belongs to one piece of the wall or roof, so it burns and falls with it.
+- Poses are in `pose` in `js/toys.js`: walk, spray, dig, saw, cheer, help, hot, and waiting.

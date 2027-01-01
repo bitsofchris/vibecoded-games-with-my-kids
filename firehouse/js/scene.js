@@ -47,6 +47,7 @@ const SUN = new T3.Vector3(-0.6, 0.62, 0.46).normalize(),
   W_ = { value: new T3.Vector3(0, 0, 1) },
   T_ = { value: 0 },
   G_ = { value: new T3.Vector2(1, 0) },
+  NIGHT_ = { value: 0 },
   LENS_ = { value: 0 }; // 1 while the zoom bubble is being drawn: wet and dry are shown more strongly there
 // wind for anything that grows: gusts roll across the map as waves, and everything leans the way they blow
 const BLOW =
@@ -561,6 +562,7 @@ function setup(flameImg, smokeImg) {
     lit(s);
     s.uniforms.uP = { value: pieceT };
     s.uniforms.uB = { value: burnT };
+    s.uniforms.uNight = NIGHT_;
     s.uniforms.uN = { value: nt };
     s.vertexShader =
       PV +
@@ -570,18 +572,17 @@ function setup(flameImg, smokeImg) {
         .replace('#include <begin_vertex>', 'vec3 transformed=qr(pq,position)+pp.xyz;vS=aS;vC=aC;vB=texelFetch(uB,ivec2(ii,0),0);vWp=transformed;');
     s.fragmentShader =
       WET +
-      'uniform sampler2D uN;varying vec4 vS,vB;varying vec3 vC,vWp;vec3 em2=vec3(0.);float h1(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}\n' +
+      'uniform sampler2D uN;uniform float uNight;varying vec4 vS,vB;varying vec3 vC,vWp;vec3 em2=vec3(0.);float h1(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}\n' +
       GLOW +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
           `{vec2 u=vS.xy;float k=vS.z,face=vS.w;vec3 c=vC;float win=0.;
-   if(face<.5){c=k<1.5?mix(vC,vec3(.62,.42,.24),.75):vec3(.50,.36,.24);if(k>1.5&&k<2.5)c=vec3(.62,.24,.15);}
-   else if(k>2.5){float row=u.y*2.3;float o=step(.5,fract(row*.5))*.5;vec2 q=vec2(u.x*1.7+o,row);c*=.86+.24*h1(floor(q));c*=1.-.36*smoothstep(.72,1.,fract(row));if(face<1.5)c=vec3(.52,.36,.22);}
+   if(face>3.5){if(face>4.5){win=1.;c=mix(c*.55,c*1.25,smoothstep(-.5,.5,fract(u.x*.6+u.y*.45)-.5))+uNight*vec3(.9,.55,.18);}}
+   else if(face<.5){c=k<1.5?mix(vC,vec3(.62,.42,.24),.75):vec3(.50,.36,.24);if(k>1.5&&k<2.5)c=vec3(.62,.24,.15);}
+   else if(k>2.5){float row=u.y*2.1;float o=step(.5,fract(row*.5))*.5;float sx=abs(fract(u.x*1.7+o)-.5)*2.;row+=.30*sx*sx;vec2 q=vec2(u.x*1.7+step(.5,fract(floor(row)*.5))*.5,row);float fr=fract(row);c*=.90+.18*h1(floor(q));c*=1.-.42*smoothstep(.80,1.,fr)+.14*smoothstep(.62,.78,fr)*(1.-smoothstep(.78,.84,fr));if(face<1.5)c=vec3(.52,.36,.22);}
    else{if(face<1.5)c=mix(c,vec3(.93,.88,.78),.6);else{
      if(k>1.5){float row=u.y*4.;vec2 q=vec2(u.x*1.9+step(.5,fract(row*.5))*.5,row);c*=.84+.26*h1(floor(q));}else if(k<.5)c*=1.-.13*smoothstep(.80,1.,fract(u.y*2.6));
-     vec2 w=vec2(abs(fract(u.x/2.35+.5)-.5)*2.35,mod(u.y,2.75)-1.55);float wn=max(w.x-.44,abs(w.y)-.56);if(u.y<8.2&&abs(u.x)>.75){if(wn<.13)c=vec3(.97,.95,.89);if(wn<0.){win=1.;c=mix(vec3(.16,.30,.38),vec3(.50,.72,.80),smoothstep(-.6,.6,w.y+w.x*.6));if(min(w.x,abs(w.y))<.045){c=vec3(.97,.95,.89);win=.0;}}}
-     float dr=max(abs(u.x)-.52,u.y-2.05);if(vS.w>2.5&&dr<.12){c=vec3(.97,.95,.89);if(dr<0.)c=vec3(.42,.24,.18);win=0.;}
      c*=.80+.20*smoothstep(0.,.7,u.y);}}
    vec3 n=texture2D(uN,u*.21+vC.xy).rgb,n2=texture2D(uN,u*.6).rgb;float bn=vB.r*1.35+vB.g*.42;float ch=smoothstep(.0,.30,bn-.55*n.r-.20*n2.g+.06);vec3 coal=mix(vec3(.012),vec3(.07,.06,.055),n2.g);c=mix(c,coal,ch*.97);
    float rim=smoothstep(.0,.12,bn-.55*n.r-.20*n2.g+.10)*(1.-smoothstep(.12,.42,bn-.55*n.r-.20*n2.g+.06));em2=vec3(2.6,.60,.06)*(rim*vB.g*1.1+ch*vB.g*smoothstep(.62,.9,n2.b)*.9);em2+=win*vB.a*vec3(2.4,.85,.16)*(.75+.35*sin(uTime*13.+vC.x*40.+u.x*3.))*(1.-ch*.4);
@@ -739,8 +740,7 @@ function setup(flameImg, smokeImg) {
         );
   };
   tufts = new T3.InstancedMesh(tg, lamGlow({ color: '#fff', side: T3.DoubleSide }, plant('1.', '.88')), 8200);
-  const bg = blob(new T3.IcosahedronGeometry(1, 1), 3, 0.3);
-  bushes = new T3.InstancedMesh(bg, lamGlow({ color: '#fff' }, plant('.3', '.62')), 420);
+  bushes = new T3.InstancedMesh(plainGeo('bush'), lamGlow({ color: '#fff', vertexColors: true }, plant('.3', '.62')), 420);
   for (const m of [tufts, bushes]) {
     m.frustumCulled = false;
     m.receiveShadow = true;
@@ -780,94 +780,6 @@ const box = (G, w, h, d, x, y, z, c, o) => {
     G.add(m);
     return m;
   };
-function wheels(G, x, zs, r) {
-  for (const s of [-x, x])
-    for (const z of zs) {
-      const w = cyl(G, r, r, 0.34, s, r, z, '#25201f', 14);
-      w.rotation.z = Math.PI / 2;
-      const h = cyl(G, r * 0.45, r * 0.45, 0.36, s, r, z, '#d8d2c8', 10);
-      h.rotation.z = Math.PI / 2;
-    }
-}
-function truckModel() {
-  const G = new T3.Group();
-  box(G, 2.1, 1.15, 3.7, 0, 1.25, 0.95, '#d02a1c');
-  box(G, 2.1, 1.7, 1.7, 0, 1.52, -1.85, '#d02a1c');
-  box(G, 2.14, 0.62, 0.9, 0, 1.95, -2.32, '#bfe3f0');
-  box(G, 2.16, 0.22, 5.5, 0, 0.98, 0, '#fff3df');
-  box(G, 1.7, 0.16, 3.4, 0, 1.92, 1, '#8d8680');
-  box(G, 0.5, 0.14, 3.9, -0.5, 2.2, 0.7, '#d9d4ca');
-  box(G, 0.5, 0.14, 3.9, 0.5, 2.2, 0.7, '#d9d4ca');
-  G.blue = box(G, 0.5, 0.24, 0.4, -0.55, 2.5, -1.8, new T3.MeshBasicMaterial({ color: '#3f7bff' }));
-  G.redl = box(G, 0.5, 0.24, 0.4, 0.55, 2.5, -1.8, new T3.MeshBasicMaterial({ color: '#ff4436' }));
-  const g = new T3.Group();
-  const n = cyl(g, 0.1, 0.16, 1.2, 0, 0.35, -0.35, '#e8b93a');
-  n.rotation.x = -0.9;
-  cyl(g, 0.25, 0.3, 0.4, 0, 0, 0, '#6d6662');
-  g.position.set(0, 2.25, 0.3);
-  G.add(g);
-  G.gun = g;
-  wheels(G, 0.98, [-1.75, 1.75], 0.48);
-  return G;
-}
-function fireman(coat = '#e8b024', hat = '#d02a1c') {
-  const G = new T3.Group();
-  cyl(G, 0.26, 0.32, 0.85, 0, 0.62, 0, coat, 8);
-  box(G, 0.62, 0.1, 0.62, 0, 0.62, 0, '#fff6c9');
-  const h = mesh(new T3.SphereGeometry(0.24, 10, 8), lam('#e9b48c'));
-  h.position.y = 1.2;
-  G.add(h);
-  cyl(G, 0.1, 0.42, 0.24, 0, 1.38, 0, hat, 10);
-  const t = new T3.Group();
-  const s = cyl(t, 0.05, 0.05, 1.2, 0, 0.2, -0.35, '#8a5a32', 6);
-  s.rotation.x = 0.7;
-  box(t, 0.34, 0.08, 0.36, 0, -0.22, -0.75, '#8d9296');
-  t.position.set(0.3, 0.7, 0);
-  G.add(t);
-  G.arm = t;
-  return G;
-}
-const lights = (G, y, z) => {
-    G.blue = box(G, 0.45, 0.24, 0.36, -0.5, y, z, new T3.MeshBasicMaterial({ color: '#3f7bff' }));
-    G.redl = box(G, 0.45, 0.24, 0.36, 0.5, y, z, new T3.MeshBasicMaterial({ color: '#ff4436' }));
-  },
-  gun = (G, y, z) => {
-    const g = new T3.Group(),
-      n = cyl(g, 0.1, 0.16, 1.2, 0, 0.35, -0.35, '#e8b93a');
-    n.rotation.x = -0.9;
-    cyl(g, 0.25, 0.3, 0.4, 0, 0, 0, '#6d6662');
-    g.position.set(0, y, z);
-    G.add(g);
-    G.gun = g;
-  };
-function brushModel() {
-  const G = new T3.Group();
-  box(G, 1.9, 0.5, 4, 0, 0.95, 0, '#2f6d3a');
-  box(G, 1.85, 1.15, 1.35, 0, 1.6, -0.75, '#2f6d3a');
-  box(G, 1.9, 0.55, 0.9, 0, 1.8, -0.85, '#bfe3f0');
-  box(G, 1.85, 0.55, 1, 0, 1.2, -1.85, '#2f6d3a');
-  box(G, 1.7, 0.95, 1.8, 0, 1.6, 1, '#fff3df');
-  box(G, 1.94, 0.14, 3.6, 0, 1.02, 0, '#ffd23a');
-  lights(G, 2.3, -0.7);
-  gun(G, 2.1, 0.9);
-  wheels(G, 0.95, [-1.45, 1.45], 0.58);
-  return G;
-}
-function tenderModel() {
-  const G = new T3.Group();
-  box(G, 2, 0.35, 6, 0, 0.95, 0.2, '#3a3533');
-  const t = cyl(G, 1.05, 1.05, 4.1, 0, 2, 1.05, '#3f8fd0', 16);
-  t.rotation.x = Math.PI / 2;
-  for (const z of [-0.6, 1, 2.6]) {
-    const h = cyl(G, 1.09, 1.09, 0.16, 0, 2, z, '#fff3df', 16);
-    h.rotation.x = Math.PI / 2;
-  }
-  box(G, 2.05, 1.7, 1.5, 0, 1.75, -2.1, '#d02a1c');
-  box(G, 2.09, 0.62, 0.8, 0, 2.05, -2.45, '#bfe3f0');
-  lights(G, 2.75, -2.1);
-  wheels(G, 0.98, [-2, 1.4, 2.5], 0.5);
-  return G;
-}
 function tagSprite(n, c) {
   const k = document.createElement('canvas');
   k.width = k.height = 64;
@@ -890,30 +802,12 @@ function tagSprite(n, c) {
   q.renderOrder = 12;
   return q;
 }
-function chuteModel(c) {
-  const G = new T3.Group(),
-    m = mesh(new T3.SphereGeometry(2.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam(c));
-  m.scale.y = 0.62;
-  m.position.y = 0.4;
-  G.add(m);
-  for (const [x, z] of [
-    [1.7, 1],
-    [-1.7, 1],
-    [1.7, -1],
-    [-1.7, -1],
-  ]) {
-    const l = cyl(G, 0.03, 0.03, 3.4, x * 0.5, -1.05, z * 0.5, '#fff3df', 4);
-    l.rotation.z = -x * 0.29;
-    l.rotation.x = z * 0.29;
-  }
-  return G;
-}
-const flatRing = (a, b, c, o) => {
+const flatRing = (a, b, c, o, under) => {
   const m = new T3.Mesh(
     new T3.RingGeometry(a, b, 72).rotateX(-Math.PI / 2),
-    new T3.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false }),
+    new T3.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: !!under, depthWrite: false, polygonOffset: !!under, polygonOffsetFactor: -4, polygonOffsetUnits: -60 }),
   );
-  m.renderOrder = 9;
+  m.renderOrder = under ? 3 : 9; // under: lies on the ground, behind what stands there
   m.frustumCulled = false;
   return m;
 };
@@ -927,155 +821,8 @@ function shelterModel() {
   box(G, 0.05, 0.05, 1.9, 0, 0.43, 0, '#aab4b9');
   return G;
 }
-function dozerModel() {
-  const G = new T3.Group(),
-    y = '#f2b01e',
-    k = '#2b2725';
-  for (const s of [-0.95, 0.95]) {
-    box(G, 0.5, 0.7, 3.2, s, 0.42, 0.1, k);
-    box(G, 0.52, 0.3, 2.5, s, 0.42, 0.1, '#4b4541');
-  }
-  box(G, 1.35, 0.8, 2.7, 0, 1.05, 0.1, y);
-  box(G, 1.25, 0.55, 1.3, 0, 1.55, -0.55, y);
-  box(G, 1.3, 1.1, 1.15, 0, 2, 0.75, y);
-  box(G, 1.34, 0.62, 1.19, 0, 2.1, 0.75, '#bfe3f0');
-  box(G, 1.5, 0.14, 1.4, 0, 2.62, 0.75, y);
-  cyl(G, 0.07, 0.07, 0.8, 0.35, 2.1, -0.8, k, 8);
-  const b = box(G, 3.1, 1.05, 0.22, 0, 0.62, -2.05, '#d8d2c8');
-  b.rotation.x = 0.16;
-  for (const s of [-0.95, 0.95]) box(G, 0.16, 0.18, 1.5, s, 0.6, -1.35, y);
-  G.blade = b;
-  return G;
-}
-function heliModel() {
-  const G = new T3.Group(),
-    b = mesh(new T3.SphereGeometry(1.35, 18, 14), lam('#d02a1c'));
-  b.scale.set(1, 0.98, 1.5);
-  G.add(b);
-  const w = mesh(new T3.SphereGeometry(1.1, 16, 12), lam('#a9dcf0'));
-  w.scale.set(1, 0.9, 1);
-  w.position.set(0, 0.12, -1.05);
-  G.add(w);
-  box(G, 0.42, 0.42, 3.4, 0, 0.35, 3, '#d02a1c');
-  box(G, 0.16, 1.3, 0.8, 0, 0.9, 4.5, '#fff3df');
-  cyl(G, 0.12, 0.12, 0.7, 0, 1.6, 0, '#4a4542');
-  for (const s of [-0.85, 0.85]) {
-    box(G, 0.13, 0.13, 3, s, -1.6, 0, '#3a3533');
-    box(G, 0.1, 0.7, 0.1, s * 0.85, -1.25, -0.7, '#3a3533');
-    box(G, 0.1, 0.7, 0.1, s * 0.85, -1.25, 0.7, '#3a3533');
-  }
-  const r = new T3.Group();
-  for (let i = 0; i < 2; i++) {
-    const q = box(r, 8.4, 0.07, 0.4, 0, 0, 0, '#2f2a29');
-    q.rotation.y = (i * Math.PI) / 2;
-  }
-  r.position.y = 1.98;
-  G.add(r);
-  G.rotor = r;
-  const k = new T3.Group();
-  box(k, 0.04, 3, 0.04, 0, -1.2, 0, '#3a3533');
-  const bk = cyl(k, 0.95, 0.7, 1.3, 0, -3.1, 0, '#f07f1a', 14);
-  bk.name = 'b';
-  k.position.y = -1;
-  G.add(k);
-  G.bucket = k;
-  return G;
-}
-function planeModel() {
-  const G = new T3.Group();
-  const b = cyl(G, 0.85, 0.45, 7.5, 0, 0, 0, '#fff3df', 14);
-  b.rotation.x = -Math.PI / 2;
-  const n = mesh(new T3.SphereGeometry(0.86, 14, 10), lam('#d02a1c'));
-  n.position.z = -3.75;
-  G.add(n);
-  box(G, 11, 0.2, 1.7, 0, 0.45, -0.6, '#d02a1c');
-  box(G, 3.8, 0.16, 1, 0, 0.4, 3.3, '#d02a1c');
-  box(G, 0.16, 1.6, 1.1, 0, 1.1, 3.4, '#d02a1c');
-  box(G, 1, 0.5, 1.1, 0, 0.75, -2.4, '#a9dcf0');
-  G.props = [];
-  for (const s of [-2.6, 2.6]) {
-    const e = cyl(G, 0.38, 0.3, 1.7, s, 0.3, -1.6, '#8d8680');
-    e.rotation.x = -Math.PI / 2;
-    const p = box(G, 2.1, 0.2, 0.06, s, 0.3, -2.6, '#2f2a29');
-    G.props.push(p);
-  }
-  return G;
-}
-function carModel(c) {
-  const G = new T3.Group();
-  box(G, 1.8, 0.62, 3.8, 0, -0.12, 0, c);
-  box(G, 1.55, 0.58, 1.9, 0, 0.44, -0.15, '#dff1f5');
-  box(G, 1.6, 0.12, 1.8, 0, 0.76, -0.15, c);
-  wheels(G, 0.85, [-1.2, 1.2], 0.36);
-  for (const q of G.children.slice(3)) q.position.y -= 0.74;
-  return G;
-}
-function gasModel() {
-  const G = new T3.Group();
-  const b = cyl(G, 0.62, 0.62, 2.1, 0, 0, 0, '#f3efe6', 16);
-  b.rotation.z = Math.PI / 2;
-  for (const s of [-1.05, 1.05]) {
-    const e = mesh(new T3.SphereGeometry(0.62, 14, 10), lam('#f3efe6'));
-    e.position.x = s;
-    G.add(e);
-    box(G, 0.2, 0.6, 0.9, s * 0.7, -0.6, 0, '#6d6662');
-  }
-  box(G, 0.9, 0.55, 0.04, 0, 0.05, 0.63, '#d02a1c');
-  return G;
-}
 const WALL = ['#ecdcbc', '#e3bfae', '#bccfd6', '#ccd6b2', '#efe0c4', '#d9c6d8'],
   RF = ['#a84430', '#6b7682', '#96633a', '#9c3b2e', '#5d6d7c', '#8a5a3c'];
-function pineGeo() {
-  const g = new T3.BufferGeometry(),
-    p = [],
-    n = [],
-    c = [];
-  for (const [y, r, h] of [
-    [-0.7, 1.05, 1.35],
-    [0.05, 0.86, 1.25],
-    [0.75, 0.62, 1.2],
-  ]) {
-    const k = new T3.ConeGeometry(r, h, 9, 1, true).toNonIndexed(),
-      a = k.attributes.position,
-      m = k.attributes.normal;
-    for (let i = 0; i < a.count; i++) {
-      const j = 0.88 + 0.24 * Math.abs(Math.sin(i * 12.9 + y * 7));
-      p.push(a.getX(i) * j, a.getY(i) + y + 0.3, a.getZ(i) * j);
-      n.push(m.getX(i), m.getY(i), m.getZ(i));
-      const s = a.getY(i) > 0 ? 1.15 : 0.72;
-      c.push(s, s, s);
-    }
-  }
-  g.setAttribute('position', new T3.Float32BufferAttribute(p, 3));
-  g.setAttribute('normal', new T3.Float32BufferAttribute(n, 3));
-  g.setAttribute('color', new T3.Float32BufferAttribute(c, 3));
-  return g;
-}
-function leafGeo() {
-  const p = [],
-    n = [],
-    c = [];
-  for (const [x, y, z, s] of [
-    [0, 0.35, 0, 1.05],
-    [0.42, 0.95, 0.2, 0.72],
-    [-0.42, 0.85, -0.25, 0.68],
-  ]) {
-    const k = blob(new T3.IcosahedronGeometry(s, 2), (y * 9) | 0, 0.26),
-      a = k.attributes.position,
-      m = k.attributes.normal;
-    for (let i = 0; i < a.count; i++) {
-      p.push(a.getX(i) + x, a.getY(i) + y, a.getZ(i) + z);
-      n.push(m.getX(i), m.getY(i), m.getZ(i));
-      const q = 0.78 + 0.34 * ((a.getY(i) / s) * 0.5 + 0.5);
-      c.push(q, q, q);
-    }
-  }
-  const g = new T3.BufferGeometry();
-  g.setAttribute('position', new T3.Float32BufferAttribute(p, 3));
-  g.setAttribute('normal', new T3.Float32BufferAttribute(n, 3));
-  g.setAttribute('color', new T3.Float32BufferAttribute(c, 3));
-  return g;
-}
 let PINE, LEAF, treeBurn;
 function buildMeshes() {
   if (town) {
@@ -1099,7 +846,8 @@ function buildMeshes() {
     as = [],
     ac = [],
     col = new T3.Color(),
-    bs = L.b;
+    bs = L.b,
+    pcs = [];
   for (let i = 0; i < n; i++) {
     const o = Array.from(F32(E.pieceShape(i), 64)),
       k = o[0] | 0,
@@ -1130,6 +878,7 @@ function buildMeshes() {
               ? '#9c3f30'
               : WALL[(bl * 5 + L.seed) % 6],
     );
+    pcs.push({ i, part, bl, C, P, th, col: col.clone() });
     const kind = roof ? 3 : tp == 1 ? 2 : tp == 2 ? 1 : 0;
     const uv = (p) => {
       const x = C[0] + p[0],
@@ -1172,6 +921,7 @@ function buildMeshes() {
       put(A[q], ns, f);
     }
   }
+  trimHouses(pcs, pos, nor, ai, as, ac);
   const g = new T3.BufferGeometry();
   g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new T3.Float32BufferAttribute(nor, 3));
@@ -1183,8 +933,8 @@ function buildMeshes() {
   town.frustumCulled = false;
   scene.add(town);
   // trees
-  PINE ??= pineGeo();
-  LEAF ??= leafGeo();
+  PINE ??= plainGeo('pine');
+  LEAF ??= plainGeo('oak');
   const r = rng(L.seed + 9),
     M = new T3.Matrix4(),
     Q = new T3.Quaternion(),
@@ -1305,100 +1055,62 @@ function buildBase() {
       const g = new T3.Group();
       f(g);
       g.traverse((m) => {
-        if (m.material && m.material.onBeforeCompile && m.material.isMeshLambertMaterial) m.material = P(m.material.color);
+        if (m.material && m.material.isMeshLambertMaterial) m.material = P(m.material.color);
       });
+      toyAtStation(g);
       base.add(g);
       bp[n] = g;
       return g;
     };
+  const stand = (g, name, x, z, o = {}) => {
+    const m = toy(name, o.over, o.k || 1);
+    m.position.set(x, o.y || 0, z);
+    m.rotation.y = Math.PI; // everything at the station looks at the player
+    g.add(m);
+    return m;
+  };
   G('land', (g) => {
-    const a = cyl(g, 24, 25.5, 2, 0, -1, 0, '#9a9a52', 48);
+    const a = cyl(g, 24, 25.5, 2, 0, -1, 0, '#8fb04e', 48);
     a.scale.z = 0.72;
-    const p = box(g, 17, 0.1, 10, 0, 0.03, 6, '#6b6461');
-    box(g, 3.4, 0.12, 14, 0, 0.04, 12, '#5b5552');
+    // the yard: a kerb, asphalt, a drive with a dashed line, lawn on both sides with flowers and a hedge
+    box(g, 17.6, 0.14, 10.6, 0, 0.02, 6, '#d9d2c4');
+    box(g, 17, 0.14, 10, 0, 0.05, 6, '#5d5a5e');
+    box(g, 4.4, 0.14, 14, 0, 0.03, 15.4, '#d9d2c4');
+    box(g, 3.8, 0.14, 14, 0, 0.06, 15.4, '#514e53');
+    for (let i = 0; i < 5; i++) box(g, 0.2, 0.02, 1, 0, 0.14, 11.4 + i * 1.9, '#ffd23a');
+    for (const x of [0.6, 6.2])
+      for (const s of [-1, 1]) box(g, 0.16, 0.02, 7.4, x + s * 2.1, 0.13, 6, '#f4efe2');
+    for (let i = 0; i < 9; i++) box(g, 0.34, 0.02, 1.1, -7.6 + i * 0.62, 0.13, 10.2, i % 2 ? '#ffd23a' : '#5d5a5e').rotation.y = 0.5;
+    const hedge = plainGeo('bush', 0.6),
+      green = P('#6faa3e', { vertexColors: true });
+    for (const s of [-1, 1])
+      for (let i = 0; i < 7; i++) {
+        const m = mesh(hedge, green);
+        m.scale.set(0.95, 0.75, 0.75);
+        m.position.set(s * (9.9 + (i % 2) * 0.15), 0.35, 1.2 + i * 1.55);
+        m.rotation.y = i * 1.3;
+        g.add(m);
+      }
+    stand(g, 'hydrant', -8, 9.9, { k: 1.3 });
     for (let i = 0; i < 26; i++) {
       const t = (i / 26) * 6.28,
         x = Math.cos(t) * (20 + (i % 3) * 1.3),
         z = Math.sin(t) * (13.6 + (i % 2)) * 0.98;
       if (z > 4 && Math.abs(x) < 18) continue;
       const s = 0.9 + ((i * 7) % 5) * 0.16;
-      const m = mesh(i % 2 ? (PINE ??= pineGeo()) : (LEAF ??= leafGeo()), P(i % 2 ? '#386b3c' : '#7d9c40', { vertexColors: true }));
+      const m = mesh(i % 2 ? (PINE ??= plainGeo('pine')) : (LEAF ??= plainGeo('oak')), P(i % 2 ? '#386b3c' : '#7d9c40', { vertexColors: true }));
       m.scale.setScalar(s * 1.35);
       m.position.set(x, 1.5 * s, z);
       g.add(m);
       cyl(g, 0.12, 0.2, 1.6 * s, x, 0.6 * s, z, '#6b4a30', 6);
     }
   });
-  G('shed', (g) => {
-    box(g, 5, 3, 4.4, -5, 1.5, -1, '#9c4a32');
-    const r = box(g, 5.8, 0.3, 3, -5, 3.6, 0.2, '#6b7682');
-    r.rotation.x = 0.5;
-    const q = box(g, 5.8, 0.3, 3, -5, 3.6, -2.2, '#6b7682');
-    q.rotation.x = -0.5;
-    box(g, 2, 2.1, 0.1, -5, 1.05, 1.25, '#5d4030');
-    for (let i = 0; i < 4; i++) {
-      const s = cyl(g, 0.06, 0.06, 1.8, -3 + i * 0.35, 0.9, 1.5, '#8a5a32', 6);
-      s.rotation.x = -0.2;
-      box(g, 0.32, 0.4, 0.06, -3 + i * 0.35, 0.25, 1.72, '#a7adb1');
-    }
-  });
-  const bay = (g, x, c) => {
-    box(g, 5.4, 5, 7, x, 2.5, -1.6, c);
-    box(g, 5.8, 0.5, 7.4, x, 5.1, -1.6, '#f0e4cd');
-    const d = box(g, 3.8, 3.4, 0.12, x, 1.75, 1.95, '#3a2622');
-    for (let i = 0; i < 4; i++) box(g, 3.7, 0.08, 0.16, x, 3.3 - i * 0.42, 1.98, '#d8cdbb');
-  };
-  G('one', (g) => {
-    bay(g, 0.6, '#b23a28');
-    box(g, 3.4, 0.8, 0.2, 0.6, 4.35, 2, '#fff3df');
-  });
-  G('two', (g) => bay(g, 6.2, '#b23a28'));
-  G('up', (g) => {
-    box(g, 10.6, 3, 6, 3.4, 6.8, -2, '#c04a34');
-    box(g, 11, 0.45, 6.4, 3.4, 8.5, -2, '#f0e4cd');
-    for (let i = 0; i < 5; i++) box(g, 1.2, 1.4, 0.1, -0.8 + i * 2.1, 6.9, 1.05, '#bfe3f0');
-    cyl(g, 0.08, 0.08, 5, 8.2, 11, -3, '#d8d2c8', 6);
-    box(g, 1.8, 1.1, 0.06, 7.2, 12.8, -3, '#ffb81c');
-  });
-  for (let k = 1; k < 4; k++)
-    G('tank' + k, (g) => {
-      const x = -11.5,
-        H = 3 + k * 1.3,
-        R = 1.2 + k * 0.45;
-      for (const [a, b] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ])
-        cyl(g, 0.13, 0.13, H, x + a * R * 0.62, H / 2, -3 + b * R * 0.62, '#8d8680', 6);
-      cyl(g, R, R, 1.6 + k * 0.7, x, H + 0.8 + k * 0.35, -3, '#4d93b8', 18);
-      const c = mesh(new T3.ConeGeometry(R * 1.12, 1.1, 18), P('#d8d2c8'));
-      c.position.set(x, H + 2.1 + k * 0.7, -3);
-      g.add(c);
-    });
-  for (let k = 1; k < 3; k++)
-    G('tower' + k, (g) => {
-      const x = -16,
-        H = 6 + k * 3;
-      for (const [a, b] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ]) {
-        const q = cyl(g, 0.14, 0.18, H, x + a * 0.95, H / 2, 1 + b * 0.95, '#8a5a32', 6);
-        q.rotation.z = a * 0.05;
-        q.rotation.x = -b * 0.05;
-      }
-      for (let i = 1; i < H / 2; i++) box(g, 2, 0.12, 2, x, i * 2, 1, '#a8733f');
-      box(g, 2.8, 1.5, 2.8, x, H + 0.8, 1, '#d9a35c');
-      box(g, 2.9, 0.7, 2.9, x, H + 1.1, 1, '#bfe3f0');
-      const r = mesh(new T3.ConeGeometry(2.6, 1.3, 4), P('#c8261b'));
-      r.rotation.y = Math.PI / 4;
-      r.position.set(x, H + 2.2, 1);
-      g.add(r);
-    });
+  G('shed', (g) => stand(g, 'shed', -5, -1));
+  G('one', (g) => stand(g, 'bay0', 0.6, 0));
+  G('two', (g) => stand(g, 'bay1', 6.2, 0));
+  G('up', (g) => stand(g, 'upper', 3.4, 0, { y: 5.5 }));
+  for (let k = 1; k < 4; k++) G('tank' + k, (g) => stand(g, 'watertank', -11.5, -3, { k: 0.72 + k * 0.17, over: { paint: '#4d9fd0' } }));
+  for (let k = 1; k < 3; k++) G('tower' + k, (g) => stand(g, 'lookout', -16, 1, { k: 0.8 + k * 0.3 }));
   G('heli', (g) => {
     const p = cyl(g, 3.6, 3.8, 0.4, 13.8, 0.2, 1.5, '#6b6461', 28);
     const q = cyl(g, 3, 3, 0.42, 13.8, 0.215, 1.5, '#7b7370', 28);
@@ -1451,11 +1163,10 @@ function buildBase() {
     h.rotation.y = 2.75;
     h.scale.setScalar(0.86);
     g.add(h);
-    wheels(g, 0.0, [], 0.4);
   });
   for (let k = 1; k < 5; k++)
     G('crew' + k, (g) => {
-      const f = fireman();
+      const f = fireman(0, 0, 1.15);
       f.scale.setScalar(1.25);
       f.position.set(-6.5 + k * 1.5, 0.08, 3.6 + (k % 2) * 0.9);
       f.rotation.y = Math.PI + 0.3 - k * 0.15;
@@ -1470,21 +1181,10 @@ function buildBase() {
       g.add(m);
       return m;
     },
-    animal = (g, x, z, k, c, c2, turn) => {
-      const a = new T3.Group();
-      box(a, 0.62, 0.55, 1.25, 0, 0.75, 0, c);
-      box(a, 0.55, 0.55, 0.55, 0, 1.25, -0.75, c);
-      box(a, 0.3, 0.24, 0.3, 0, 1.12, -1.1, c2);
-      for (const i of [-1, 1]) {
-        box(a, 0.14, 0.34, 0.12, i * 0.24, 1.6, -0.68, c2);
-        for (const j of [-0.45, 0.45]) box(a, 0.16, 0.5, 0.16, i * 0.2, 0.25, j, c);
-      }
-      a.tail = box(a, 0.12, 0.6, 0.12, 0, 1.2, 0.66, c2);
-      a.position.set(x, 0.08, z);
-      a.rotation.y = turn;
-      a.scale.setScalar(k);
-      g.add(a);
-      g.animal = a;
+    pet = (g, name, x, z, k, turn, over) => {
+      const a = stand(g, name, x, z, { k, over, y: 0.08 });
+      a.rotation.y = Math.PI + turn;
+      a.tail = a.part.tail;
       return a;
     };
   G('flag', (g) => {
@@ -1492,11 +1192,7 @@ function buildBase() {
     g.flag = box(g, 2.2, 1.3, 0.07, -7.4, 6.2, 5.4, '#d02a1c');
     ball(g, 0.2, -8.6, 7.1, 5.4, '#ffb81c');
   });
-  G('dog', (g) => {
-    const d = animal(g, 2.6, 9.4, 1.15, '#ffffff', '#1d1a1a', 2.5);
-    for (const [x, y, z] of [[0.32, 0.8, 0.2], [0.32, 0.9, -0.3], [-0.32, 0.75, 0.3], [0.1, 1.04, 0.3], [-0.12, 1.04, -0.1], [0.28, 1.3, -0.7]]) box(d, 0.1, 0.17, 0.17, x, y, z, '#1d1a1a');
-    box(d, 0.6, 0.12, 0.6, 0, 1.02, -0.62, '#d02a1c');
-  });
+  G('dog', (g) => (g.animal = pet(g, 'dog', 2.6, 9.4, 1.35, -0.5)));
   G('flowers', (g) => {
     for (const s of [-1, 1]) {
       box(g, 5, 0.4, 1, s * 5, 0.2, 11.2, '#8a5a32');
@@ -1504,9 +1200,9 @@ function buildBase() {
     }
   });
   G('bell', (g) => {
-    for (const x of [-0.8, 0.8]) box(g, 0.2, 2.6, 0.2, -2.6 + x, 1.3, 8.6, '#7a4a2a');
-    box(g, 2.2, 0.24, 0.3, -2.6, 2.7, 8.6, '#7a4a2a');
-    cyl(g, 0.25, 0.62, 0.9, -2.6, 2.05, 8.6, '#ffb81c', 14);
+    for (const x of [-0.8, 0.8]) box(g, 0.2, 2.6, 0.2, -8.1 + x, 1.3, 7.4, '#7a4a2a');
+    box(g, 2.2, 0.24, 0.3, -8.1, 2.7, 7.4, '#7a4a2a');
+    cyl(g, 0.25, 0.62, 0.9, -8.1, 2.05, 7.4, '#ffb81c', 14);
   });
   G('table', (g) => {
     box(g, 2.6, 0.14, 1.1, -6, 0.95, 8.4, '#c98a4a');
@@ -1514,7 +1210,7 @@ function buildBase() {
     for (const x of [-0.9, 0.9]) box(g, 0.15, 0.9, 1.7, -6 + x, 0.45, 8.4, '#8a5a32');
     ball(g, 0.3, -6.4, 1.15, 8.4, '#7ac143', 0.8);
   });
-  G('puppy', (g) => animal(g, 4.1, 10.1, 0.62, '#d9a05a', '#7a4a2a', -0.7));
+  G('puppy', (g) => (g.animal = pet(g, 'dog', 4.1, 10.1, 0.8, 0.5, { white: '#dca564', dark: '#7a4a2a' })));
   G('hoop', (g) => {
     cyl(g, 0.12, 0.12, 4, 8.6, 2, 9.6, '#59606b', 8);
     box(g, 1.9, 1.3, 0.1, 8.6, 4.1, 9.7, '#ffffff');
@@ -1542,7 +1238,7 @@ function buildBase() {
       ball(g, 0.19, -8.2 + 16.4 * k, 4.6 - Math.sin(k * Math.PI) * 0.9, 7.2, ['#ff5a4a', '#ffd23a', '#5fe08a', '#6cc8ff'][i % 4]);
     }
   });
-  G('cat', (g) => animal(g, -6, 9.9, 0.55, '#5b5560', '#e8e2e8', 1.2));
+  G('cat', (g) => (g.animal = pet(g, 'cat', -6, 9.9, 1.25, -0.4, { paint: '#e79a4a' })));
   G('swing', (g) => {
     for (const x of [-1.2, 1.2]) box(g, 0.16, 3.2, 0.16, -9.8 + x, 1.6, 10.4, '#d02a1c');
     box(g, 2.8, 0.16, 0.16, -9.8, 3.2, 10.4, '#d02a1c');
@@ -1596,8 +1292,7 @@ function buildBase() {
   });
   G('statue', (g) => {
     box(g, 1.7, 0.9, 1.7, 0, 0.45, 9.2, '#d8cdbb');
-    const f = fireman('#ffc52a', '#ffc52a');
-    f.traverse((o) => o.isMesh && (o.material = P('#ffc52a')));
+    const f = toy('fireman', Object.fromEntries(Object.keys(MODEL_PAINT).map((k) => [k, '#ffc52a'])));
     f.scale.setScalar(1.7);
     f.position.set(0, 0.9, 9.2);
     f.rotation.y = Math.PI;
@@ -1617,6 +1312,7 @@ function baseTick(t) {
   if (!bp.flag) return;
   bp.flag.flag.rotation.y = Math.sin(t * 2.2) * 0.22;
   for (const k of ['dog', 'puppy', 'cat']) bp[k].animal.tail.rotation.z = Math.sin(t * (k == 'cat' ? 2 : 11)) * 0.5;
+  for (const [k, d] of [['dog', 0], ['puppy', 2], ['cat', 4]]) bp[k].animal.part.head.rotation.set(Math.sin(t * 0.9 + d) * 0.1, Math.sin(t * 0.6 + d) * 0.5, Math.max(0, Math.sin(t * 0.43 + d) - 0.6) * 0.8);
   bp.puppy.animal.position.y = 0.08 + Math.abs(Math.sin(t * 5)) * 0.3;
   bp.fountain.jet.scale.y = 1.3 + Math.sin(t * 9) * 0.25;
   bp.balloon.position.y = 11.5 + Math.sin(t * 0.7) * 0.5;
@@ -1664,7 +1360,7 @@ function showBase() {
   bp.up.position.x = T > 2 ? 0 : -1.15;
 }
 // ---------- camera: one still view that shows the whole call ----------
-const view = { pitch: 1.0, tx: 30, tz: 50 };
+const view = { pitch: 0.82, tx: 30, tz: 50 };
 let dist = 200,
   cw = 0,
   ch = 0,

@@ -121,7 +121,7 @@ function oilMesh() {
         '#include <color_fragment>',
         `float a=texture2D(uN,vWp.xz*.05+uTime*.004).r,b=texture2D(uN,vWp.xz*.16-uTime*.006).g,d=length(vC)+(a-.5)*.55+(b-.5)*.2;
  vec3 k=.5+.5*cos(6.28*(d*1.5+a*1.2+uTime*.03)+vec3(0.,2.1,4.2));float ash=texture2D(uFire,vWp.xz/vec2(60.,96.)).g;
- diffuseColor=vec4(mix(vec3(.05,.045,.07),k,.42)*${L.night ? '.55' : '1.'},smoothstep(1.02,.86,d)*.82*(1.-smoothstep(.45,.95,ash)));`,
+ diffuseColor=vec4(mix(vec3(.035,.035,.055),mix(vec3(dot(k,vec3(.33))),k,.55),.05+.20*smoothstep(.55,1.,k.r*k.g+k.b*.3))*${L.night ? '.55' : '1.'},smoothstep(1.02,.86,d)*.82*(1.-smoothstep(.45,.95,ash)));`,
       );
   };
   m.customProgramCacheKey = () => 'oil' + !!L.night;
@@ -148,54 +148,8 @@ function hullShape(w, d, k = 1) {
   s.quadraticCurveTo(-a, -b * 0.9, -a * 0.86, -b);
   return s;
 }
-function hullModel(b, i) {
-  const [w, d] = b.hull,
-    G = new T3.Group(),
-    c = ['#c8392b', '#2f6fb0', '#2c8a6b', '#e0a020', '#7a4fa0', '#d86a34'][(i * 5 + L.seed) % 6],
-    slab = (k, h, y, col) => {
-      const m = mesh(new T3.ExtrudeGeometry(hullShape(w, d, k), { depth: h, bevelEnabled: false, curveSegments: 8 }).rotateX(-Math.PI / 2), lam(col));
-      m.position.y = y;
-      G.add(m);
-      return m;
-    };
-  slab(0.9, 0.7, -1.3, '#7a2a22');
-  slab(1, 0.62, -0.66, b.boat == 8 ? '#f3efe6' : c);
-  slab(1.03, 0.16, -0.12, b.boat == 8 ? c : '#fff3df');
-  slab(0.9, 0.05, 0.02, b.boat == 8 ? '#5f8f8a' : '#b98a55');
-  // planks across the deck
-  for (let z = -d * 0.42; z < d * 0.46; z += 1.1) box(G, w * (z < -d * 0.2 ? 0.45 : 0.84), 0.02, 0.07, 0, 0.085, z, b.boat == 8 ? '#4c7a75' : '#96693c');
-  const z0 = -d / 2;
-  if (b.boat == 6) {
-    // a mast with a net, and crates on the deck
-    cyl(G, 0.09, 0.12, 4.4, 0, 2.2, z0 + 2.1, '#e8dcc0', 7);
-    const y = cyl(G, 0.06, 0.06, 2.6, 0, 3.4, z0 + 2.9, '#e8dcc0', 6);
-    y.rotation.x = 1.1;
-    box(G, 0.9, 0.55, 0.7, 1.1, 0.35, d / 2 - 1.3, '#e0a94a');
-    box(G, 0.7, 0.45, 0.7, 0.2, 0.3, d / 2 - 1.1, '#5fa8c8');
-  } else if (b.boat == 7) {
-    // a parasol, and plants
-    cyl(G, 0.07, 0.07, 2, 0, 1, z0 + 2.4, '#fff3df', 6);
-    cyl(G, 0.08, 1.35, 0.55, 0, 2.1, z0 + 2.4, '#ff7f6b', 10);
-    for (const x of [-1.6, 1.6]) {
-      box(G, 1, 0.4, 0.5, x, 0.28, d / 2 - 0.9, '#a5603a');
-      const m = mesh(blob(new T3.IcosahedronGeometry(0.45, 1), 3, 0.4), lam('#5f9a3c'));
-      m.position.set(x, 0.7, d / 2 - 0.9);
-      G.add(m);
-    }
-  } else {
-    // cars on the front deck, lifeboats, a funnel behind
-    for (const x of [-1.5, 1.5]) {
-      const q = carModel(x < 0 ? '#e0ab3a' : '#3f7fae');
-      q.position.set(x, 0.85, z0 + 3.4);
-      q.scale.setScalar(0.72);
-      G.add(q);
-    }
-    for (const x of [-1, 1])
-      for (const z of [-2.5, 2.5]) {
-        const q = cyl(G, 0.32, 0.32, 1.9, x * (w / 2 - 0.35), 0.75, z, '#ff8a3c', 8);
-        q.rotation.x = Math.PI / 2;
-      }
-  }
+function hullAt(b, i) {
+  const G = hullModel(b, i);
   G.position.set(b[1], E.groundAt(b[1], b[2]), b[2]);
   G.idx = i;
   deco.add(G);
@@ -225,7 +179,7 @@ function harbour(r) {
     g0 = y + LOW;
   deco.add(seaMesh());
   oilMesh();
-  L.b.forEach((b, i) => hullModel(b, i));
+  L.b.forEach((b, i) => hullAt(b, i));
   // planks to walk on board, posts, bollards and lamps along the pier
   for (const g of L.gang) box(deco, g[2] - g[0], 0.14, 1.5, (g[0] + g[2]) / 2, g0 + 0.02, (g[1] + g[3]) / 2, '#a87b48');
   const post = inst(new T3.CylinderGeometry(0.24, 0.26, 2.4, 8), lam('#6b4a30'), 80),
@@ -394,8 +348,8 @@ function cityBlocks(r) {
 // ---------- pines all around, thick and dark ----------
 function woodsAround(r, n, ok) {
   const [X0, Z0, X1, Z1] = L.area,
-    cone = pineGeo(),
-    m = inst(cone, lamGlow({ color: '#fff', vertexColors: true }), n),
+    cone = plainGeo('farpine', 0.62),
+    m = inst(cone, lamGlow({ color: '#fff', vertexColors: true }), n, false),
     tr = inst(new T3.CylinderGeometry(0.09, 0.2, 3, 5), lam('#5b4030'), n, false);
   for (let i = 0; i < n * 6 && m.count < n; i++) {
     const x = X0 - 26 + r() * (X1 - X0 + 52),
@@ -426,7 +380,7 @@ function forest(r) {
   // boulders and fallen logs
   const free = (x, z, m) =>
     !L.b.some((b) => Math.hypot(b[1] - x, b[2] - z) < 7) && !L.hyd.some((h) => Math.hypot(h[0] - x, h[1] - z) < 4) && !L.trees.some((t) => Math.hypot(t[0] - x, t[1] - z) < m);
-  const st = inst(blob(new T3.IcosahedronGeometry(1, 1), 7, 0.45), lam('#fff'), 26);
+  const st = inst(plainGeo('rock'), lam('#fff', { vertexColors: true }), 26);
   for (let i = 0; i < 120 && st.count < 22; i++) {
     const x = X0 + 1 + r() * (X1 - X0 - 2),
       z = Z0 + 1 + r() * (Z1 - Z0 - 2),
@@ -440,17 +394,8 @@ function forest(r) {
     if (free(x, z, 2)) put_(lg, x, E.groundAt(x, z) + 0.25, z, 1, 1, 1, r() * 3);
   }
   // a lookout tower above the trees
-  const G = new T3.Group();
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const l = cyl(G, 0.11, 0.13, 7.4, x * 1.05, 3.6, z * 1.05, '#7a5a3c', 6);
-    l.rotation.set(-z * 0.06, 0, x * 0.06);
-  }
-  for (const h of [2, 4.4]) for (const z of [-1, 1]) box(G, 2.3, 0.12, 0.12, 0, h, z, '#7a5a3c');
-  box(G, 3.1, 0.2, 3.1, 0, 7.2, 0, '#8a6844');
-  box(G, 2.2, 1.7, 2.2, 0, 8.1, 0, '#a8794c');
-  box(G, 2.26, 0.7, 2.26, 0, 8.35, 0, '#cfe6ee');
-  const rf = cyl(G, 0.1, 2.2, 1.1, 0, 9.5, 0, '#8f3b2c', 4);
-  rf.rotation.y = Math.PI / 4;
+  const G = toy('lookout');
+  G.rotation.y = Math.PI;
   const x = X0 + 7,
     z = Z0 - 3.5;
   G.position.set(x, groundNear(x, z), z);
@@ -603,6 +548,8 @@ function dress() {
     sun.intensity = k.power;
     hemi.color.set(k.sky);
   }
+  NIGHT_.value = L.night ? 1 : 0;
+  toyNight(L.night);
   scene.background = L.night ? skyN : L.place == 'harbour' ? skyS : skyD;
   deco.traverse((o) => {
     if (o.isInstancedMesh) {
@@ -622,23 +569,4 @@ function decoTick(t, dt) {
     h.position.y = L.sea + LOW - h.sank * 1.15;
     h.rotation.set(-h.sank * 0.13, 0, h.sank * 0.1);
   }
-}
-function fireboatModel() {
-  const G = new T3.Group(),
-    slab = (k, h, y, c) => {
-      const m = mesh(new T3.ExtrudeGeometry(hullShape(3, 7.4, k), { depth: h, bevelEnabled: false, curveSegments: 8 }).rotateX(-Math.PI / 2), lam(c));
-      m.position.y = y;
-      G.add(m);
-    };
-  slab(1, 1, -0.45, '#d02a1c');
-  slab(1.04, 0.2, 0.45, '#fff3df');
-  slab(0.88, 0.06, 0.62, '#c9b48c');
-  box(G, 1.9, 1.35, 2.2, 0, 1.3, 0.9, '#fff3df');
-  box(G, 1.96, 0.5, 1.9, 0, 1.5, 0.75, '#5fa9c9');
-  box(G, 2.1, 0.16, 2.5, 0, 2.05, 0.9, '#d02a1c');
-  cyl(G, 0.3, 0.34, 0.9, 0, 2.5, 1.5, '#e8b93a', 10);
-  lights(G, 2.3, 0.2);
-  gun(G, 1.1, -1.7);
-  G.gun.scale.setScalar(1.35);
-  return G;
 }

@@ -23,6 +23,7 @@ No build step. `index.html` loads plain scripts in this order, and they share to
 | `flame.jpg`, `smoke.png` | Made by the programs in `dev/art` |
 | `fonts/` | Bungee and Nunito, under the Open Font License (kept next to them). The game loads nothing from other sites |
 | `../ios/` | The iPhone and iPad app: the same files, copied in at every build. See its README |
+| `dev/looks.js` | Prototype of three artwork directions (toy, picture book, movie), with rounder trucks and people that walk. Only the private test page loads it, after `places.js`. Once Chris has chosen, build the chosen one into `scene.js` and delete this file |
 | `dev/` | Engine source, test bots, touch test. The game never loads it |
 
 `levels.js`, `route.js` and `round.js` must not touch the page: the bots run them in node.
